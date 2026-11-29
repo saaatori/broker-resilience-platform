@@ -49,6 +49,9 @@ type taskRepository interface {
 	// Events 四方法（day34）：归属查询 / 任务态查询 / CAS 转移 / 子状态更新。
 	FindExecutionByEID(eid string) (*model.TestExecution, error)
 	FindTaskByID(id int64) (*model.TestTask, error)
+	// ListRecentTasks / ListEnabledScenarios 只读列表（day44 前端任务页：GET /tasks、GET /scenarios）。
+	ListRecentTasks(limit int) ([]TaskListItem, error)
+	ListEnabledScenarios() ([]model.TestScenario, error)
 	// FindActiveExecutionByTaskID 任务的最新执行（day41 取消：DISPATCHED 置标志需解析 eid；
 	// attempt 域内同任务至多一条在途执行——多 attempt 重跑已 CUT）。
 	FindActiveExecutionByTaskID(taskID int64) (*model.TestExecution, error)

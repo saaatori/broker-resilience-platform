@@ -280,6 +280,37 @@ func (f *fakeTaskRepo) FindTaskByID(id int64) (*model.TestTask, error) {
 	return nil, gorm.ErrRecordNotFound
 }
 
+// ListRecentTasks id 降序（f.tasks 追加序即 id 升序），scenario_key 按 ScenarioID 回查——对齐真实现 JOIN 语义。
+func (f *fakeTaskRepo) ListRecentTasks(limit int) ([]TaskListItem, error) {
+	rows := make([]TaskListItem, 0, len(f.tasks))
+	for i := len(f.tasks) - 1; i >= 0 && len(rows) < limit; i-- {
+		t := f.tasks[i]
+		key := ""
+		for _, sc := range f.scenarios {
+			if sc.ID == t.ScenarioID {
+				key = sc.Key
+				break
+			}
+		}
+		rows = append(rows, TaskListItem{
+			ID: t.ID, Status: t.Status, ScenarioKey: key, InstanceID: t.InstanceID,
+			CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		})
+	}
+	return rows, nil
+}
+
+// ListEnabledScenarios 只回启用场景（对齐真实现 Where enabled）。
+func (f *fakeTaskRepo) ListEnabledScenarios() ([]model.TestScenario, error) {
+	var rows []model.TestScenario
+	for _, sc := range f.scenarios {
+		if sc.Enabled {
+			rows = append(rows, *sc)
+		}
+	}
+	return rows, nil
+}
+
 // TransitionTaskStatus CAS 语义：仅当前态=from 才置 to。
 func (f *fakeTaskRepo) TransitionTaskStatus(taskID int64, from, to string) (bool, error) {
 	if f.casHook != nil {

@@ -71,8 +71,32 @@ func (h *Handler) create(c *gin.Context) {
 // RegisterRoutes 把任务模块路由挂到受 JWT 保护的分组。
 func (h *Handler) RegisterRoutes(rg *gin.RouterGroup) {
 	rg.POST("/tasks", h.create)
+	rg.GET("/tasks", h.list)
 	rg.GET("/tasks/:id/events", h.streamTaskEvents)
 	rg.POST("/tasks/:id/cancel", h.cancel)
+	rg.GET("/scenarios", h.listScenarios)
+}
+
+// list GET /api/v1/tasks（JWT）：任务列表（新任务在前，≤100 条；day44 前端任务页）。
+func (h *Handler) list(c *gin.Context) {
+	items, err := h.svc.ListTasks()
+	if err != nil {
+		log.Printf("task: 任务列表内部错误: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
+		return
+	}
+	c.JSON(http.StatusOK, items)
+}
+
+// listScenarios GET /api/v1/scenarios（JWT）：启用场景列表（创建表单下拉+默认参数）。
+func (h *Handler) listScenarios(c *gin.Context) {
+	items, err := h.svc.ListScenarios()
+	if err != nil {
+		log.Printf("task: 场景列表内部错误: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
+		return
+	}
+	c.JSON(http.StatusOK, items)
 }
 
 // RegisterAgentRoutes 把 Agent 协议**公开**路由挂载（仅 register——首次无 token）。

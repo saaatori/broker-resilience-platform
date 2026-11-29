@@ -198,6 +198,27 @@ func (r *Repository) FindTaskByID(id int64) (*model.TestTask, error) {
 	return &t, nil
 }
 
+// ListRecentTasks 任务列表（GET /tasks 展示面）：JOIN 场景取 key，id 降序；limit 由 service 层钳制。
+func (r *Repository) ListRecentTasks(limit int) ([]TaskListItem, error) {
+	var rows []TaskListItem
+	err := r.db.Table("test_task").
+		Select("test_task.id, test_task.status, test_task.instance_id, test_task.created_at, test_task.updated_at, test_scenario.key AS scenario_key").
+		Joins("JOIN test_scenario ON test_scenario.id = test_task.scenario_id").
+		Order("test_task.id DESC").
+		Limit(limit).
+		Scan(&rows).Error
+	return rows, err
+}
+
+// ListEnabledScenarios 启用场景（GET /scenarios 创建表单）。
+func (r *Repository) ListEnabledScenarios() ([]model.TestScenario, error) {
+	var rows []model.TestScenario
+	if err := r.db.Where("enabled = ?", true).Order("id ASC").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
 // TransitionTaskStatus CAS 状态转移（协议 §4）：仅当当前态=from 时置 to；
 // RowsAffected=1 返回 true（发生转移），=0 返回 false（已转移/已终态——幂等安全）。
 func (r *Repository) TransitionTaskStatus(taskID int64, from, to string) (bool, error) {
