@@ -4,12 +4,12 @@ import { Button, Layout, Menu } from 'antd'
 import { useAuthStore } from '../stores/authStore'
 
 // 主布局：Header（标题 + 退出）+ Sider 菜单 + Content（子路由 Outlet）。
-// 场景/任务/报告为后续里程碑占位（禁用态），对应页面接入后启用。
+// 场景/报告为后续里程碑占位（禁用态），对应页面接入后启用；任务中心 day44 接入。
 const menuItems = [
   { key: '/', label: '首页' },
   { key: '/instances', label: '实例管理' },
   { key: '/scenarios', label: '场景库', disabled: true },
-  { key: '/tasks', label: '任务中心', disabled: true },
+  { key: '/tasks', label: '任务中心' },
   { key: '/reports', label: '报告', disabled: true },
 ]
 

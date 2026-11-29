@@ -7,6 +7,7 @@ import { me } from './api/auth'
 import BasicLayout from './layouts/BasicLayout'
 import InstancesPage from './pages/instances'
 import LoginPage from './pages/login'
+import TasksPage from './pages/tasks'
 import { useAuthStore } from './stores/authStore'
 
 // AuthGuard：路由守卫。渲染期判 token 存在性（不存在/被清除立即回登录页），
@@ -66,6 +67,7 @@ export default function AppRoutes() {
         <Route path="/" element={<BasicLayout />}>
           <Route index element={<Home />} />
           <Route path="instances" element={<InstancesPage />} />
+          <Route path="tasks" element={<TasksPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
