@@ -11,6 +11,7 @@ import (
 // fakeCleanupQueue 清理队列内存实现。
 type fakeCleanupQueue struct {
 	enqueued []string
+	removed  []string // day43：Agent 确认清完出队（记录序，供 cleanup-ack 断言）
 	failErr  error
 }
 
@@ -19,6 +20,14 @@ func (f *fakeCleanupQueue) Enqueue(eid string) error {
 		return f.failErr
 	}
 	f.enqueued = append(f.enqueued, eid)
+	return nil
+}
+
+func (f *fakeCleanupQueue) Remove(eid string) error {
+	if f.failErr != nil {
+		return f.failErr
+	}
+	f.removed = append(f.removed, eid)
 	return nil
 }
 
