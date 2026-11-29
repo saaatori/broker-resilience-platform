@@ -126,6 +126,11 @@ class FakeControl:
         self.results.append((eid, body))
         self.timeline.append(("result", body["status"]))
 
+    def send_cleanup_ack(self, eid, cleaned, leftovers):
+        self.acks = getattr(self, "acks", [])
+        self.acks.append({"eid": eid, "cleaned": cleaned, "leftovers": list(leftovers)})
+        self.timeline.append(("ack", cleaned))
+
 
 class FakeNet:
     def __init__(self):
@@ -429,6 +434,72 @@ def test_up_cancelled_converges_to_cancelled(wired):
     assert substates_of(ctl.control) == ["CLAIMED", "PREPARING", "ABORTED"]
     assert ctl.env.down_calls == [("40", "eid-1")]
     assert ctl.env.run_calls == []
+
+
+def test_cancel_path_sends_cleanup_ack_before_result(wired):
+    """C-1 正规时序（day43）：ABORTED → 清理 → cleanup-ack → result(CANCELLED)。"""
+    ctl = wired
+    ctl.env.outcome = outcome(status="ABORTED", exit_code=-15, aborted=True)
+
+    run_execute(ctl)
+
+    assert ctl.control.acks == [{"eid": "eid-1", "cleaned": True, "leftovers": []}]
+    timeline = ctl.control.timeline
+    i_aborted = timeline.index(("event", "ABORTED"))
+    i_ack = timeline.index(("ack", True))
+    i_result = timeline.index(("result", "CANCELLED"))
+    assert i_aborted < i_ack < i_result
+
+
+def test_teardown_failure_acks_with_leftovers(wired):
+    """清理失败：cleaned=False + 资源组标识入 leftovers（上报路径）。"""
+    ctl = wired
+    ctl.env.outcome = outcome(status="ABORTED", exit_code=-15, aborted=True)
+    ctl.env.down_error = RuntimeError("network has active endpoints")
+
+    run_execute(ctl)
+
+    assert ctl.control.acks == [{"eid": "eid-1", "cleaned": False,
+                                 "leftovers": ["brp_task_40(eid-1) 容器/卷/网络"]}]
+    assert ctl.control.results[0][1]["status"] == "CANCELLED"  # ack 失败不阻断 result（※ 行兜底）
+
+
+def test_completed_path_sends_no_ack(wired):
+    """正常/失败路径不发 cleanup-ack（协议无要求；取消专用）。"""
+    ctl = wired
+
+    run_execute(ctl)
+
+    assert not getattr(ctl.control, "acks", [])
+
+
+def test_ack_transient_failure_retried_then_result_still_sent(wired):
+    """ack 瞬时失败重试一次；两连败放弃后 result 照常（※ 行保证不卡死）。"""
+    ctl = wired
+    ctl.env.outcome = outcome(status="ABORTED", exit_code=-15, aborted=True)
+    ctl.control.ack_errors = [ControlPlaneError("5xx", 502)]
+
+    original_ack = ctl.control.send_cleanup_ack
+    calls = []
+
+    def flaky_ack(eid, cleaned, leftovers):
+        calls.append(cleaned)
+        return original_ack(eid, cleaned, leftovers)
+
+    ctl.monkeypatch.setattr(ctl.control, "send_cleanup_ack", flaky_ack)
+    # 注入一次失败：FakeControl.send_cleanup_ack 不带错误脚本——用包装抛一次
+    def failing_once(eid, cleaned, leftovers):
+        if not calls:
+            calls.append(cleaned)
+            raise ControlPlaneError("5xx", 502)
+        calls.append(cleaned)
+        return original_ack(eid, cleaned, leftovers)
+    ctl.monkeypatch.setattr(ctl.control, "send_cleanup_ack", failing_once)
+
+    run_execute(ctl)
+
+    assert len(calls) == 2  # 重试了一次
+    assert ctl.control.results[0][1]["status"] == "CANCELLED"
 
 
 def test_runner_abort_emits_aborted_event_too(wired):

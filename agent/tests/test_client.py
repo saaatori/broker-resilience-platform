@@ -547,3 +547,39 @@ def test_send_result_error_mapping(go):
         client.send_result("eid-1", {"attempt": 1})
 
     assert excinfo.value.status == 400
+
+
+# ---------- 第 43 天：cleanup-ack ----------
+
+
+def test_send_cleanup_ack_wire_and_200(go):
+    client = new_client(
+        go, **{"/api/v1/executions/eid-1/cleanup-ack": lambda req: (200, {"status": "ok"}, {})}
+    )
+
+    client.send_cleanup_ack("eid-1", cleaned=False, leftovers=["brp_7_*"])
+
+    (sent,) = go.to("/api/v1/executions/eid-1/cleanup-ack")
+    assert token_of(sent) == "token-1"
+    assert sent["body"] == {"cleaned": False, "leftovers": ["brp_7_*"]}
+
+
+def test_send_cleanup_ack_defaults(go):
+    client = new_client(
+        go, **{"/api/v1/executions/eid-1/cleanup-ack": lambda req: (200, None, {})}
+    )
+
+    client.send_cleanup_ack("eid-1", cleaned=True)  # leftovers 缺省 []
+
+    (sent,) = go.to("/api/v1/executions/eid-1/cleanup-ack")
+    assert sent["body"] == {"cleaned": True, "leftovers": []}
+
+
+def test_send_cleanup_ack_error_mapping(go):
+    client = new_client(
+        go, **{"/api/v1/executions/eid-1/cleanup-ack": lambda req: (400, {"error": "x"}, {})}
+    )
+
+    with pytest.raises(ControlPlaneError) as excinfo:
+        client.send_cleanup_ack("eid-1", cleaned=True)
+    assert excinfo.value.status == 400

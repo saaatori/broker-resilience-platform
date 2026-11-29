@@ -149,7 +149,7 @@ def execute(
             results=None, duration_s=0.0,
         )
     finally:
-        _teardown(docker, rendered, agent_container)
+        cleaned, leftovers = _teardown(docker, rendered, agent_container)
 
     try:
         doc = assemble_result(task, runner_outcome)
@@ -166,7 +166,10 @@ def execute(
     if runner_outcome.status == "COMPLETED":
         status("DONE")
     elif runner_outcome.status == "ABORTED":
-        status("ABORTED")  # §4 取消闭环时序：ABORTED →（清理已毕）→ result(CANCELLED)
+        status("ABORTED")
+        # C-1 正规时序（§2.6）：清理已毕 → cleanup-ack（触发 CANCELLING→CANCELLED）→ result。
+        # ack 失败重试一次后放弃——※ 行保证 result 照常收口，不卡死
+        _send_cleanup_ack(client, task, cleaned, leftovers)
     _send_result(client, task, doc)
     log.info("执行收尾：task=%s exec=%s status=%s", task.task_id, task.execution_id, doc["status"])
 
@@ -191,18 +194,40 @@ def _setup_broker(docker, rendered, task_id: str) -> None:
     )
 
 
-def _teardown(docker, rendered, agent_container: str) -> None:
-    """disconnect 本容器 → label 白名单 down；两步失败都只记日志（不阻断回传）。"""
+def _teardown(docker, rendered, agent_container: str) -> tuple[bool, list[str]]:
+    """disconnect 本容器 → label 白名单 down；返回 (cleaned, leftovers)。
+
+    两步失败都只记日志（不阻断回传）；down 失败 → cleaned=False + 资源组标识入 leftovers
+    （经 cleanup-ack 上报，Go 侧入清理队列兜底——§2.6）。disconnect 单独失败不算残留
+    （down 会强制移除网络）。
+    """
     if docker is None or rendered is None:
-        return
+        return True, []  # 环境未拉起，无资源可清
     try:
         docker.networks.get(rendered.net_name).disconnect(agent_container)
     except Exception as e:  # noqa: BLE001 — 清理路径只记日志（down 仍会强制移除网络）
         log.warning("断开实验网络失败（忽略）：task=%s：%s", rendered.task_id, e)
     try:
         lab_factory.down(docker, rendered.task_id, rendered.execution_id)
-    except Exception as e:  # noqa: BLE001 — 残留由 Go 清理任务队列兜底（day43 消费）
-        log.warning("实验环境清理失败（残留由 Go 清理任务兜底）：task=%s：%s", rendered.task_id, e)
+        return True, []
+    except Exception as e:  # noqa: BLE001 — 残留经 cleanup-ack 上报（Go 清理队列兜底，day43 闭环）
+        log.warning("实验环境清理失败（leftovers 上报）：task=%s：%s", rendered.task_id, e)
+        return False, [f"brp_task_{rendered.task_id}({rendered.execution_id}) 容器/卷/网络"]
+
+
+def _send_cleanup_ack(client, task: ClaimedTask, cleaned: bool, leftovers: list[str]) -> None:
+    """cleanup-ack（§2.6）：瞬时失败同参数重试一次，两连败放弃——result 兜底（※ 行不卡死）。"""
+    for attempt in (1, 2):
+        try:
+            client.send_cleanup_ack(task.execution_id, cleaned, leftovers)
+            return
+        except ControlPlaneError as e:
+            if attempt == 2:
+                log.warning("清理确认放弃（已重试一次，result 兜底收口）：task=%s exec=%s：%s",
+                            task.task_id, task.execution_id, e)
+                return
+            log.warning("清理确认失败（重试）：task=%s exec=%s：%s",
+                        task.task_id, task.execution_id, e)
 
 
 def _send_result(client, task: ClaimedTask, doc: dict) -> None:

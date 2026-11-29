@@ -146,6 +146,16 @@ class ControlClient:
         if resp.status_code != 200:
             raise _error(path, resp.status_code, resp.text)
 
+    def send_cleanup_ack(self, eid: str, cleaned: bool, leftovers: list[str] | None = None) -> None:
+        """清理确认（§2.6）：200（含非取消态记录不改态与重复确认）。"""
+        path = f"/executions/{eid}/cleanup-ack"
+        body = {"cleaned": cleaned, "leftovers": list(leftovers or [])}
+        resp = self._authed_post(path, lambda: body)
+        if resp.status_code != 200:
+            raise _error(path, resp.status_code, resp.text)
+        if resp.status_code != 200:
+            raise _error(path, resp.status_code, resp.text)
+
     # ---------- 传输 ----------
 
     def _session(self) -> requests.Session:
