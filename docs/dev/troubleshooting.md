@@ -600,3 +600,28 @@
 **原因**：构造真实上游有难度（假 Agent 抢不到执行——真 Agent 空闲时总在 claim），图省事用了"最接近的等价 Redis 命令"模拟副作用——等于把被测系统从断言链里摘掉了，测的是 Redis 自己。
 
 **解决**：把断言链接回真实上游：利用 `max_concurrent=1`，让真 Agent 忙于长任务时假 Agent claim 到**自己的**执行，六端点全真实链路（register → claim → 取消 → STATUS → ack → 队列 → 出队）。教训：**断言的每一环都必须由被测系统驱动**——这是 #46（三类假断言）之后的第四类：种数据断言。
+
+### 68. browser-use 点不动 AntD Select 的 option：浮层元素对 Playwright 恒 hidden（2026-11-29）
+
+**现象**：browser-use 验收任务创建表单时，`getByRole("combobox").click()` 能展开下拉（快照里 option 可见），但 `getByRole("option", {name:…}).click()` 恒超时"waiting for click actionability (hidden)"；重试同定位器再失败一次，下拉反而被收起。
+
+**原因**：AntD Select 的选项渲染在 body 末尾的 portal 浮层里，动画/定位方式使其在 Playwright 的 actionability 检查下始终判 hidden（DOM 快照可见 ≠ 可点击）；失败重试还会触发 Combobox 的 toggle 把浮层收掉，越试越糟。
+
+**解决**：AntD Select 一律走**键盘路径**：`combobox.click()` 展开浮层 → `press("ArrowDown")` 高亮 → `press("Enter")` 选中（多项再多按几次 ArrowDown）。选中与否从之后的 DOM 快照确认（选中项文本出现在 combobox 内）。同场经验：两次同定位器失败后别加码重试，换交互通道。
+
+### 69. psql `DELETE … RETURNING` 的命令标签行混进输出：计数断言被 +1（2026-11-29）
+
+**现象**：探针清理脚本用 `psql -t -A -c "delete from … returning id"` 统计删除行数（`len(output.splitlines())`），显示删了 5 行指标摘要——而先前 `count(*)` 明明是 4。
+
+**原因**：psql 在 `-t -A` 下仍会打印命令标签行（`DELETE 4`），与 RETURNING 的数据行同流输出；"5" = 4 数据行 + 1 标签行。返回单值时标签行还会顶掉布尔断言（`returning id` 的输出是 `28
+DELETE 1` 两行）。
+
+**解决**：计数一律用独立 `select count(*)` 查询，别从 RETURNING 输出数行；要拿 RETURNING 的值就取输出首行。与 #53（中文截断）同族：**shell 管道里的命令输出 ≠ 干净的数据流**，先弄清工具附加了什么。
+
+### 70. 带 `default:true` 的布尔字段写 false 被 GORM 静默吞掉（2026-11-29）
+
+**现象**：集成测试造数 `TestScenario{Enabled: false}` 经 `db.Create` 入库后读回来是 `enabled=true`——想造"禁用场景"根本造不出来，启用过滤的断言莫名其妙全红。
+
+**原因**：字段 tag 带 `gorm:"default:true"` 时，GORM 对**零值字段**走默认值路径：INSERT 列清单里直接跳过该字段，库默认 true 兜上。bool 的 false 恰是零值，"明确想写 false"与"没赋值"无法区分。更糟的是 `Select("Enabled", …)` 显式列清单在**批量 Create（切片）**上也不生效（单条 Create 可用），同一招换个别名就失灵。
+
+**解决**：造数分两步——正常 Create 后用 `Update("enabled", false)` 直写列（Update 显式值无零值歧义）；或单条 Create + Select。与 #20/#22 同族教训：**GORM 的零值/default/关联三套隐式行为，凡"写进去的和想的不一样"先查这三处**；测试造数宁可直接 SQL，也别依赖 ORM 的善意。
