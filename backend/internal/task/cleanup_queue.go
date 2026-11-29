@@ -18,6 +18,8 @@ const cleanupQueueKey = "cleanup:queue"
 // cleanupQueue 清理队列抽象（单测 fake 可替）。
 type cleanupQueue interface {
 	Enqueue(eid string) error
+	// Remove LREM 全部同名条目（day43：Agent 确认清完出队；幂等——重复入队一并移除）。
+	Remove(eid string) error
 }
 
 // RedisCleanupQueue go-redis 实现。
@@ -34,6 +36,16 @@ func (q *RedisCleanupQueue) Enqueue(eid string) error {
 	defer cancel()
 	if err := q.client.RPush(ctx, cleanupQueueKey, eid).Err(); err != nil {
 		return fmt.Errorf("redis RPUSH %s: %w", cleanupQueueKey, err)
+	}
+	return nil
+}
+
+// Remove LREM cleanup:queue eid（全部出现——重复入队一并移除，幂等）。
+func (q *RedisCleanupQueue) Remove(eid string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := q.client.LRem(ctx, cleanupQueueKey, 0, eid).Err(); err != nil {
+		return fmt.Errorf("redis LREM %s: %w", cleanupQueueKey, err)
 	}
 	return nil
 }

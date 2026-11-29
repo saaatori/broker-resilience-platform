@@ -86,6 +86,50 @@ func (h *Handler) RegisterAgentAuthedRoutes(rg *gin.RouterGroup) {
 	rg.POST("/agent/heartbeat", h.heartbeat)
 	rg.POST("/executions/:eid/events", h.postEvent)
 	rg.POST("/executions/:eid/result", h.postResult)
+	rg.POST("/executions/:eid/cleanup-ack", h.cleanupAck)
+}
+
+// maxLeftoverItems / maxLeftoverLen leftovers 上限（协议未定，防御值记档 day43）。
+const (
+	maxLeftoverItems = 64
+	maxLeftoverLen   = 255
+)
+
+// cleanupAck POST /api/v1/executions/:eid/cleanup-ack（X-Agent-Token）：清理确认（§2.6，六端点末位）。
+// 200 空 JSON；404 归属；400 坏体（协议无 schema——手动校验 cleaned/leftovers）。
+func (h *Handler) cleanupAck(c *gin.Context) {
+	agent, ok := agentFromContext(c)
+	if !ok {
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "agent token 无效"})
+		return
+	}
+	var req struct {
+		Cleaned   *bool    `json:"cleaned"`
+		Leftovers []string `json:"leftovers"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.Cleaned == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "请求体不合法（cleaned 必填 bool）"})
+		return
+	}
+	if len(req.Leftovers) > maxLeftoverItems {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "leftovers 条数超限（≤64）"})
+		return
+	}
+	for _, item := range req.Leftovers {
+		if len(item) > maxLeftoverLen {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "leftover 单条超长（≤255）"})
+			return
+		}
+	}
+	switch err := h.svc.CleanupAck(agent, c.Param("eid"), *req.Cleaned, req.Leftovers); {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "执行不存在"})
+	case err != nil:
+		log.Printf("task: cleanup-ack 内部错误: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "服务器内部错误"})
+	default:
+		c.JSON(http.StatusOK, gin.H{"status": "ok"}) // 协议 §2.6 v1.0.1：响应 200
+	}
 }
 
 // postResult POST /api/v1/executions/:eid/result（X-Agent-Token）：结果回传（§2.5）。
