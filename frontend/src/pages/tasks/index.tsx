@@ -8,7 +8,9 @@ import {
   Form,
   InputNumber,
   Modal,
+  Popconfirm,
   Select,
+  Space,
   Steps,
   Table,
   Tag,
@@ -24,6 +26,7 @@ import {
   type SseConnState,
   type TaskEvent,
   type TaskRow,
+  cancelTask,
   createTask,
   listScenarios,
   listTasks,
@@ -88,6 +91,17 @@ export default function TasksPage() {
     onError: (e) => message.error(apiError(e)),
   })
 
+  // 取消（day41 端点）：PENDING 直收口；DISPATCHED/RUNNING 转 CANCELLING 等 Agent 闭环；
+  // 抽屉开着时经 SSE task 事件/5s 对账自然到 CANCELLED（暂缓 Minor 落地，用户拍板）
+  const cancelMut = useMutation({
+    mutationFn: cancelTask,
+    onSuccess: async () => {
+      message.success('已请求取消')
+      await queryClient.invalidateQueries({ queryKey: ['tasks'] })
+    },
+    onError: (e) => message.error(apiError(e)),
+  })
+
   const columns: ColumnsType<TaskRow> = [
     { title: 'ID', dataIndex: 'id', width: 70 },
     { title: '场景', dataIndex: 'scenario_key' },
@@ -112,11 +126,21 @@ export default function TasksPage() {
     {
       title: '操作',
       key: 'ops',
-      width: 100,
+      width: 140,
       render: (_, r) => (
-        <Button size="small" type="link" onClick={() => setProgressRow(r)}>
-          进度
-        </Button>
+        <Space size={0}>
+          <Button size="small" type="link" onClick={() => setProgressRow(r)}>
+            进度
+          </Button>
+          {/* 非终态且未在取消中才可点（CANCELLING 再点是端点幂等 200，但按钮无意义） */}
+          {!isTerminal(r.status) && r.status !== 'CANCELLING' ? (
+            <Popconfirm title="确认取消该任务？" onConfirm={() => cancelMut.mutate(r.id)}>
+              <Button size="small" type="link" danger loading={cancelMut.isPending && cancelMut.variables === r.id}>
+                取消
+              </Button>
+            </Popconfirm>
+          ) : null}
+        </Space>
       ),
     },
   ]

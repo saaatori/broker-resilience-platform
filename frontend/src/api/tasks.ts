@@ -45,6 +45,11 @@ export async function createTask(payload: CreateTaskPayload): Promise<CreatedTas
   return data
 }
 
+// 用户取消（day41 端点）：200 {status: 动作后任务态}；终态 409 文案透出
+export async function cancelTask(id: number): Promise<void> {
+  await client.post(`/tasks/${id}/cancel`)
+}
+
 // —— SSE 订阅（协议 §2.4 前端面）——
 // 不用 EventSource：它无法带 Authorization 头，把 JWT 塞 query 会进 nginx 访问日志。
 // fetch + ReadableStream 手写解析：按空行分帧（跨 chunk 缓冲），`:` 注释行（15s ping）忽略。
