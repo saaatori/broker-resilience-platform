@@ -117,7 +117,7 @@
 
 **解决**：带 `--env-file deploy/env/.env` 重新 `up`（配置变化自动重建）；Taskfile 的 up/down 已补参数。手工执行 compose 同理必须带。防御启示：fail-fast 在此正是"哨兵"——崩溃循环看着吓人，但比空密钥静默上线好得多。
 
-### 14. 实验栈经 Toxiproxy 连接秒断：reset by peer（2026-11-14，M1 第 16 天）
+### 14. 实验栈经 Toxiproxy 连接秒断：reset by peer（2026-11-14）
 
 **现象**：容器网络内 pika 连 `brp_<taskId>_proxy:5672` 立即报 `IncompatibleProtocolError: Connection reset by peer`；同容器直连 `brp_<taskId>_broker:5672` 正常。
 
@@ -125,7 +125,7 @@
 
 **解决**：渲染必须双文件成套（yml + json 一并做占位符替换），并断言渲染产物无 `<TASK_ID>` 残留。已写入第 17 天 lab_factory 计划要点（评审建议 2）。
 
-### 15. Windows 同端口起第二个服务不报错，端口冲突冒烟脚本卡死（2026-11-15，M1 第 18 天）
+### 15. Windows 同端口起第二个服务不报错，端口冲突冒烟脚本卡死（2026-11-15）
 
 **现象**：为验证 recorder 端口占用失败路径，对已在监听的 :18081 再起一个实例——预期 bind 报错退出，实际第二实例正常运行（冒烟脚本阻塞在 serve_forever 直至超时）。
 
@@ -133,7 +133,7 @@
 
 **解决**：端口冲突（EADDRINUSE→fail-fast）路径的验证只能在 Linux/容器环境做；Windows 上写冒烟脚本凡起常驻服务必须后台化+显式 kill+超时兜底，不能假设"第二个起不来"。生产无影响（recorder 跑在 Linux 容器内，bind 冲突按预期走 `except OSError → exit 2`）。
 
-### 16. .gitignore 行内注释不生效：/work/ 从未被忽略（2026-11-16，M1 第 21 天抓出）
+### 16. .gitignore 行内注释不生效：/work/ 从未被忽略（2026-11-16 抓出）
 
 **现象**：`git status` 冒出 `?? work/`——`.gitignore` 里明明写着 `/work/`。
 
@@ -141,7 +141,7 @@
 
 **解决**：行内注释一律拆成独立注释行；修完用 `git check-ignore -v <路径>` 逐条实证（同批修复 backend/tmp/、params.json、data/ 四条）。教训：**gitignore 规则要 check-ignore 验证，不能目测**；"目录一直是空的"不是规则生效的证据。
 
-### 17. docker -v 挂载不存在的宿主路径：自动创建为目录，容器内文件变目录（2026-11-16，M1 第 22 天）
+### 17. docker -v 挂载不存在的宿主路径：自动创建为目录，容器内文件变目录（2026-11-16）
 
 **现象**：`-v C:/...params-m22.json:/tmp/params.json:ro` 后容器内 pytest 全员 ERROR（params 文件读不出）；宿主机侧 `rm` 报 `Is a directory`。
 
@@ -149,7 +149,7 @@
 
 **解决**：挂文件前确保宿主文件已存在（生成→ls 验证→再挂）；误建目录 `rm -rf` 清掉重建。脚本化挂载时把"文件存在性检查"放在 docker run 之前。
 
-### 18. 容器出口 TLS 全断而宿主机正常：DNS 通、握手后 UNEXPECTED_EOF（2026-11-17，M1 第 23 天）
+### 18. 容器出口 TLS 全断而宿主机正常：DNS 通、握手后 UNEXPECTED_EOF（2026-11-17）
 
 **现象**：容器内 `pip install` 对三个 pypi 镜像源全部 `SSLError: UNEXPECTED_EOF_WHILE_READING`；同刻宿主机 curl 同源 200（但慢至 10s）。容器 DNS 解析正常、TCP 可连。
 
@@ -157,7 +157,7 @@
 
 **解决**：验收编排解围法（零容器网络）：宿主 `uv pip install --python 3.13 --target <dir> docker pytest`（uv 走宿主网络）→ `-v <dir>:/pylibs:ro -e PYTHONPATH=/repo:/pylibs` 挂进 pytest 容器 → `--entrypoint python … -m pytest`（pylibs 的 bin 不在 PATH，勿用 pytest 直做 entrypoint）。长期解：测试编排依赖烘进 brp-lab:dev 镜像（已列 lab/requirements.txt，重建待网络恢复）。教训：**验收链路里凡"容器内临时 pip install"都是单点网络依赖**，要么烘焙要么挂载。
 
-### 19. Windows 下 bash 的 /tmp 与原生 Python 的 /tmp 不是同一个地方（2026-11-18，M1 第 26 天）
+### 19. Windows 下 bash 的 /tmp 与原生 Python 的 /tmp 不是同一个地方（2026-11-18）
 
 **现象**：Git Bash 里 `python -c "open('/tmp/x','w')"` 写文件后，`docker run -v "C:/Users/<u>/AppData/Local/Temp/x:…"` 挂载说文件不存在——docker 把挂载点建成目录（#17 连锁），pytest 全员 ERROR；同脚本的 bash `printf > /tmp/x` 却一直好使。
 
@@ -616,7 +616,7 @@
 **原因**：psql 在 `-t -A` 下仍会打印命令标签行（`DELETE 4`），与 RETURNING 的数据行同流输出；"5" = 4 数据行 + 1 标签行。返回单值时标签行还会顶掉布尔断言（`returning id` 的输出是 `28
 DELETE 1` 两行）。
 
-**解决**：计数一律用独立 `select count(*)` 查询，别从 RETURNING 输出数行；要拿 RETURNING 的值就取输出首行。与 #53（中文截断）同族：**shell 管道里的命令输出 ≠ 干净的数据流**，先弄清工具附加了什么。
+**解决**：计数一律用独立 `select count(*)` 查询，别从 RETURNING 输出数行；要拿 RETURNING 的值就取输出首行。与 #30（Git Bash 管道输出混编）同族：**shell 管道里的命令输出 ≠ 干净的数据流**，先弄清工具附加了什么。
 
 ### 70. 带 `default:true` 的布尔字段写 false 被 GORM 静默吞掉（2026-11-29）
 
