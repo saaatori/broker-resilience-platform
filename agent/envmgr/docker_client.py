@@ -10,10 +10,16 @@ LABEL_TASK = "brp.task"
 LABEL_EXECUTION = "brp.execution"
 LABEL_ROLE = "brp.role"
 
+# client 超时契约（day22 评审 I-2，与 lab/conftest.DOCKER_CLIENT_TIMEOUT_S 同值同源）：
+# 显式 300s 而非 docker-py 默认 60s——等待型调用（如 _setup_broker 的 containers.run，
+# 内部连接重试 10×3s）在失败路径上可逼近默认上限。两侧勿单方漂移（agent 侧钉子：
+# tests/test_docker_client.py）。
+DOCKER_CLIENT_TIMEOUT_S = 300
+
 
 def get_client():
-    """按环境（本机 npipe / 容器内 DOCKER_HOST）返回 docker client。"""
-    return docker.from_env()
+    """按环境（本机 npipe / 容器内 DOCKER_HOST）返回 docker client（显式 timeout）。"""
+    return docker.from_env(timeout=DOCKER_CLIENT_TIMEOUT_S)
 
 
 def _label_filters(task_id: str, execution_id: str | None = None) -> list[str]:

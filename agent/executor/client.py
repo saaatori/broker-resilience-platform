@@ -153,8 +153,6 @@ class ControlClient:
         resp = self._authed_post(path, lambda: body)
         if resp.status_code != 200:
             raise _error(path, resp.status_code, resp.text)
-        if resp.status_code != 200:
-            raise _error(path, resp.status_code, resp.text)
 
     # ---------- 传输 ----------
 

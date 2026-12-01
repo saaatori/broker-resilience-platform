@@ -307,6 +307,9 @@ def test_abort_maps_to_cancelled(wired):
 
     ((_, body),) = ctl.control.results
     assert body["status"] == "CANCELLED" and "failure" not in body
+    # 取消路径跳过 UPLOADING（2026-11-30 走查 #5）："正在上传"与"已中止"矛盾，
+    # BASELINE 后直接 ABORTED——与 FAILED 保留 UPLOADING（回传失败结果）形成对照
+    assert substates_of(ctl.control) == ["CLAIMED", "PREPARING", "BASELINE", "ABORTED"]
 
 
 def test_result_send_retries_then_succeeds(wired):
@@ -511,4 +514,4 @@ def test_runner_abort_emits_aborted_event_too(wired):
 
     timeline = ctl.control.timeline
     assert timeline.index(("event", "ABORTED")) < timeline.index(("result", "CANCELLED"))
-    assert substates_of(ctl.control) == ["CLAIMED", "PREPARING", "BASELINE", "UPLOADING", "ABORTED"]
+    assert substates_of(ctl.control) == ["CLAIMED", "PREPARING", "BASELINE", "ABORTED"]

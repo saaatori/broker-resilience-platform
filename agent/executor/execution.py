@@ -127,7 +127,11 @@ def execute(
             task, abort, scenarios_root=Path(scenarios_root),
             work_root=work_root, total_timeout_s=total_timeout_s,
         )
-        status("UPLOADING")
+        # 取消路径不发 UPLOADING（2026-11-30 走查 #5）：随后的 ABORTED 才是事实——
+        # "正在上传"与"已中止"矛盾，前端 Steps 会先跳上传步再转 error。FAILED/COMPLETED
+        # 保留 UPLOADING（runner 返回后确实在组装/回传结果）
+        if runner_outcome.status != "ABORTED":
+            status("UPLOADING")
     except _Cancelled:
         log.info("取消到达（环境段检查点）：task=%s exec=%s", task.task_id, task.execution_id)
         runner_outcome = RunnerOutcome(
