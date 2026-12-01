@@ -12,15 +12,21 @@ pipeline {
         disableConcurrentBuilds()
     }
     environment {
-        // Jenkins 服务进程的 PATH/GOENV 与登录用户不同：工具链显式注入
-        // Go 在 F:\Go\bin；golangci-lint 在用户 go/bin；uv 在 ~\.local\bin；
-        // python/ruff 在 "D:\Python packages"（含 Scripts）；node/npm 在 D:\nodejs
-        PATH = "${env.PATH};F:\\Go\\bin;C:\\Users\\yangj\\go\\bin;C:\\Users\\yangj\\.local\\bin;D:\\Python packages;D:\\Python packages\\Scripts;D:\\nodejs"
+        // Jenkins 服务进程的 PATH/GOENV 与登录用户不同：工具链路径经 BRP_TOOLCHAIN_PATH 注入
+        // （Manage Jenkins → System → Global properties → Environment variables——本机路径
+        // 不入公开仓库，AGENTS.md §10；清单备份见 docs/dev/开发环境参数与工程目录结构.md）
+        PATH = "${env.PATH};${env.BRP_TOOLCHAIN_PATH ?: ''}"
         GOPROXY = 'https://goproxy.cn,direct'
     }
     stages {
         stage('checkout') {
             steps {
+                script {
+                    // 缺配置时报因不报果：不检查的话 PATH 会拼上空串，红在 go version 而非根因
+                    if (!env.BRP_TOOLCHAIN_PATH?.trim()) {
+                        error('BRP_TOOLCHAIN_PATH 未配置：Manage Jenkins → System → Global properties → Environment variables')
+                    }
+                }
                 checkout scm
                 bat 'go version' // 环境探针：PATH 注入是否生效第一时间可见
             }
