@@ -12,10 +12,14 @@ from .base import (
     execute_strategy,
     run_with_timeout,
 )
+from .broker_restart import BrokerRestartStrategy
 from .consumer_kill import ConsumerKillStrategy
+from .consumer_pause import ConsumerPauseStrategy
 
 __all__ = [
+    "BrokerRestartStrategy",
     "ConsumerKillStrategy",
+    "ConsumerPauseStrategy",
     "FaultHandle",
     "FaultPlan",
     "FaultRunResult",
