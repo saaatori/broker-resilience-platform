@@ -625,3 +625,11 @@ DELETE 1` 两行）。
 **原因**：字段 tag 带 `gorm:"default:true"` 时，GORM 对**零值字段**走默认值路径：INSERT 列清单里直接跳过该字段，库默认 true 兜上。bool 的 false 恰是零值，"明确想写 false"与"没赋值"无法区分。更糟的是 `Select("Enabled", …)` 显式列清单在**批量 Create（切片）**上也不生效（单条 Create 可用），同一招换个别名就失灵。
 
 **解决**：造数分两步——正常 Create 后用 `Update("enabled", false)` 直写列（Update 显式值无零值歧义）；或单条 Create + Select。与 #20/#22 同族教训：**GORM 的零值/default/关联三套隐式行为，凡"写进去的和想的不一样"先查这三处**；测试造数宁可直接 SQL，也别依赖 ORM 的善意。
+
+### 71. `agent/` 子包 `__init__.py` 写顶层绝对导入导致仓库根导入失败与双模块类分裂（2026-12-02）
+
+**现象**：`agent/faults/__init__.py` 写了 `from faults.base import ...`，在 `agent/` 目录下跑 `pytest` 全绿；但从仓库根执行 `import agent.faults` 直接报 `ModuleNotFoundError: No module named 'faults'`。即便 `agent/` 与仓库根同时在 `sys.path`（如 `agent/tests/conftest.py`），`agent.faults.StageTimeoutError is agent.faults.base.StageTimeoutError` 也为 `False`。
+
+**原因**：仓库内存在两种运行视角——`agent/` 单测把 `agent/` 加入 `sys.path`（按 `faults.*` 导入），而 `lab/scenarios/*/test_flow.py` 与 `pytest_runner` 以仓库根为 `PYTHONPATH`（按 `agent.faults.*` 导入）。包内 `__init__.py` 写死顶层 `from faults.base` 后，以 `agent.faults` 路径导入时既找不到顶层 `faults`，在双 `sys.path` 下又会把同一文件加载为 `faults.base` 和 `agent.faults.base` 两个模块对象，导致异常捕获与 `isinstance` 静默失效。
+
+**解决**：`agent/` 下各子包的 `__init__.py` 及包内互导一律使用相对导入（`from .base import ...`），并在单测中加 `agent.<pkg>.X is agent.<pkg>.<mod>.X` 身份断言防回归。
