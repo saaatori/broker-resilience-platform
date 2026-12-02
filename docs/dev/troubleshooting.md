@@ -633,3 +633,19 @@ DELETE 1` 两行）。
 **原因**：仓库内存在两种运行视角——`agent/` 单测把 `agent/` 加入 `sys.path`（按 `faults.*` 导入），而 `lab/scenarios/*/test_flow.py` 与 `pytest_runner` 以仓库根为 `PYTHONPATH`（按 `agent.faults.*` 导入）。包内 `__init__.py` 写死顶层 `from faults.base` 后，以 `agent.faults` 路径导入时既找不到顶层 `faults`，在双 `sys.path` 下又会把同一文件加载为 `faults.base` 和 `agent.faults.base` 两个模块对象，导致异常捕获与 `isinstance` 静默失效。
 
 **解决**：`agent/` 下各子包的 `__init__.py` 及包内互导一律使用相对导入（`from .base import ...`），并在单测中加 `agent.<pkg>.X is agent.<pkg>.<mod>.X` 身份断言防回归。
+
+### 72. `agent/` 跨子包导入在双 `sys.path` 视角下相对/绝对导入二选一都会炸（2026-12-02）
+
+**现象**：`agent/faults/consumer_kill.py` 需要复用 `agent/envmgr/docker_client.py` 的 `lab_containers`。写 `from envmgr.docker_client import ...` 在仓库根执行 `import agent.faults` 时报 `ModuleNotFoundError: No module named 'envmgr'`；改写 `from ..envmgr.docker_client import ...` 后，在 `agent/` 目录下跑单测（`from faults.consumer_kill import ...`）又报 `ImportError: attempted relative import beyond top-level package`。
+
+**原因**：#71 的包内互导只用单点 `.` 即可兼顾双视角，但跨子包需要双点 `..`——当 `agent/` 被直接加进 `sys.path` 时，`faults` 本身就是顶层包，不存在父包 `..`。
+
+**解决**：跨子包导入按 `__package__` 分流：`if __package__ and __package__.startswith("agent."): from ..envmgr.docker_client import lab_containers else: from envmgr.docker_client import lab_containers`。后续 `faults/` 下其余策略复用 `envmgr/` 时均沿用此写法。
+
+### 73. `FakeContainer.kill()` 未校验运行态：mock 掩盖真实 Docker 409 报错（2026-12-02）
+
+**现象**：`ConsumerKillStrategy.inject()` 用 `all=True` 查出容器后未检查 `container.status` 即直接调 `container.kill()`，mock 单测全绿；但 fresh 评审指出真实 Docker daemon 对已停止容器调 `kill()` 会抛 409 `APIError`。
+
+**原因**：测试里的 `FakeContainer.kill()` 只做了 `self.status = "exited"` 而未模拟 daemon 的前置状态校验，导致"对非运行容器执行 kill"的缺陷被 mock 吞掉。
+
+**解决**：生产代码 `inject()` 在 `kill()` 前显式校验 `container.status == "running"`（否则抛 `RuntimeError`）；同时在 `FakeContainer.kill()` 中对 `status != "running"` 抛 `APIError`，让 mock 与真实 daemon 契约对齐。后续 `pause`/`unpause` 等策略的 FakeContainer 同理须校验前置状态。
