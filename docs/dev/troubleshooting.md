@@ -649,3 +649,19 @@ DELETE 1` 两行）。
 **原因**：测试里的 `FakeContainer.kill()` 只做了 `self.status = "exited"` 而未模拟 daemon 的前置状态校验，导致"对非运行容器执行 kill"的缺陷被 mock 吞掉。
 
 **解决**：生产代码 `inject()` 在 `kill()` 前显式校验 `container.status == "running"`（否则抛 `RuntimeError`）；同时在 `FakeContainer.kill()` 中对 `status != "running"` 抛 `APIError`，让 mock 与真实 daemon 契约对齐。后续 `pause`/`unpause` 等策略的 FakeContainer 同理须校验前置状态。
+
+### 74. `FakeContainersAPI.list(*, all=False)` 形参遮蔽内置 `all()` 报 `TypeError`（2026-12-02）
+
+**现象**：为对齐 `docker-py` 的 `containers.list(all=True, filters=...)` 签名，mock 类写了 `def list(self, *, all: bool = False, ...)`，函数体内接着写 `all(c.labels.get(k) == v ...)`，运行时报 `TypeError: 'bool' object is not callable`。
+
+**原因**：形参名 `all` 在局部作用域遮蔽了 Python 内置函数 `all()`。
+
+**解决**：将标签匹配抽到模块级 helper 函数 `_labels_match(labels, required)`（或使用 `builtins.all`），避免在形参含 `all` 的方法体内直接调用内置 `all()`。
+
+### 75. 仅断言 `recovered is False` 会被 `except DockerException` 兜底吞掉真实分支（2026-12-02）
+
+**现象**：测试 `ConsumerPauseStrategy.recover()` 对 `exited` 容器不应调 `unpause()` 时，只写了 `assert strategy.recover(exited_handle).recovered is False`。即便生产代码误调了 `unpause()` 触发 `FakeContainer` 抛 `APIError`，`recover()` 里的 `except DockerException` 也会把异常转成 `recovered=False`，弱断言照样绿。
+
+**原因**：生产代码把多种失败路径（状态不符跳过、Docker API 报错）都收敛到同一个布尔值 `recovered=False`，只断言返回值无法区分实际走了哪条分支。
+
+**解决**：对收敛多条失败路径的函数，单测必须同时断言副作用与诊断信息——"未调用"分支断言 `container.actions == ["reload"]` 且 `"docker error" not in report.detail`；"Docker 报错"分支断言 `"docker error" in report.detail` 及对应动作序列。
