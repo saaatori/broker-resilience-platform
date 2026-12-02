@@ -12,8 +12,10 @@ from .base import (
     execute_strategy,
     run_with_timeout,
 )
+from .consumer_kill import ConsumerKillStrategy
 
 __all__ = [
+    "ConsumerKillStrategy",
     "FaultHandle",
     "FaultPlan",
     "FaultRunResult",

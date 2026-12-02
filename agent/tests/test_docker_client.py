@@ -24,3 +24,51 @@ def test_get_client_sets_explicit_timeout(monkeypatch):
     docker_client.get_client()
     assert captured.get("timeout") == docker_client.DOCKER_CLIENT_TIMEOUT_S
     assert captured["timeout"] == 300  # 数值与 lab/conftest.DOCKER_CLIENT_TIMEOUT_S 一致，勿单侧漂移
+
+
+def test_lab_containers_supports_role_filter():
+    """lab_containers 传入 role 时必须在 label 过滤中带上 brp.role=<role>。"""
+    recorded: dict = {}
+
+    class FakeContainers:
+        def list(self, **kwargs):
+            recorded.update(kwargs)
+            return []
+
+    fake_client = SimpleNamespace(containers=FakeContainers())
+    docker_client.lab_containers(fake_client, "t47", execution_id="e47", role="consumer")
+    assert recorded == {
+        "all": True,
+        "filters": {
+            "label": [
+                "brp.task=t47",
+                "brp.execution=e47",
+                "brp.role=consumer",
+            ]
+        },
+    }
+
+    recorded.clear()
+    docker_client.lab_containers(fake_client, "t47", execution_id="e47")
+    assert recorded == {
+        "all": True,
+        "filters": {
+            "label": [
+                "brp.task=t47",
+                "brp.execution=e47",
+            ]
+        },
+    }
+
+
+def test_lab_containers_rejects_empty_label_values():
+    """传入空串/纯空白的 task_id/execution_id/role 必须拒绝，防止静默放宽白名单。"""
+    import pytest
+
+    fake_client = SimpleNamespace(containers=SimpleNamespace(list=lambda **_: []))
+    with pytest.raises(ValueError, match="task_id"):
+        docker_client.lab_containers(fake_client, "")
+    with pytest.raises(ValueError, match="execution_id"):
+        docker_client.lab_containers(fake_client, "t47", execution_id="")
+    with pytest.raises(ValueError, match="role"):
+        docker_client.lab_containers(fake_client, "t47", execution_id="e47", role="  ")

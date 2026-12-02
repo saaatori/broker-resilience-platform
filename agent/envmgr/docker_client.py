@@ -22,17 +22,34 @@ def get_client():
     return docker.from_env(timeout=DOCKER_CLIENT_TIMEOUT_S)
 
 
-def _label_filters(task_id: str, execution_id: str | None = None) -> list[str]:
-    filters = [f"{LABEL_TASK}={task_id}"]
-    if execution_id:
-        filters.append(f"{LABEL_EXECUTION}={execution_id}")
+def _require_non_empty(name: str, value: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name} must be a non-empty string, got {value!r}")
+    return value
+
+
+def _label_filters(
+    task_id: str,
+    execution_id: str | None = None,
+    role: str | None = None,
+) -> list[str]:
+    filters = [f"{LABEL_TASK}={_require_non_empty('task_id', task_id)}"]
+    if execution_id is not None:
+        filters.append(f"{LABEL_EXECUTION}={_require_non_empty('execution_id', execution_id)}")
+    if role is not None:
+        filters.append(f"{LABEL_ROLE}={_require_non_empty('role', role)}")
     return filters
 
 
-def lab_containers(client, task_id: str, execution_id: str | None = None) -> list:
+def lab_containers(
+    client,
+    task_id: str,
+    execution_id: str | None = None,
+    role: str | None = None,
+) -> list:
     """按 label 白名单查实验容器（含已停止的）。"""
     return client.containers.list(
-        all=True, filters={"label": _label_filters(task_id, execution_id)}
+        all=True, filters={"label": _label_filters(task_id, execution_id, role)}
     )
 
 
