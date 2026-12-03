@@ -673,3 +673,19 @@ DELETE 1` 两行）。
 **原因**：Toxiproxy 接口对 `toxicity=0` 视为合法无操作、对毫秒字段只接受整数、对同名 toxic 要求唯一；初版校验未收紧到有效故障区间，也未对 409 做删旧重建的幂等兜底。
 
 **解决**：`plan()` 收紧 `toxicity` 为 `(0, 1]`、拒绝非整数浮点毫秒并先校验 `target` 再派生默认 `toxic_name`；`inject()` 收到 409 时先 `DELETE` 同名残留 toxic 再重试 `POST`，保证注入幂等。
+
+### 77. `try` 块混放采样与校验导致 `json.JSONDecodeError`（`ValueError` 子类）被误重抛（2026-12-03）
+
+**现象**：`verify_recovery` 初版将 `sample_depth()` 与 `_validate_depth()` 写在同一 `try` 块内，再写 `except ValueError: raise` 放行校验错误、`except Exception:` 容错采样异常。fresh 评审指出，RabbitMQ 重启期 Management API 返回 502 HTML 时触发的 `json.JSONDecodeError` 是 `ValueError` 子类，会被直接重抛中止恢复验证。
+
+**原因**：把"外部 I/O 采样"和"返回值契约校验"合并在一个 `try` 块中，导致异常语义串台。
+
+**解决**：仅将 `raw_depth = sample_depth()` 放入 `try ... except Exception:` 块，`_validate_depth(raw_depth)` 移到 `try` 块外执行。这样采样侧任何 `Exception`（含 `JSONDecodeError`）均按暂态故障重置计数并继续，而非法返回值（负数/float/bool）仍直接抛 `ValueError`。
+
+### 78. 测试夹具溢出抛 `AssertionError` 被生产代码 `except Exception:` 静默吞掉形成假绿（2026-12-03）
+
+**现象**：`DepthCurve` 夹具在样本耗尽时 `raise AssertionError(...)`，测试 `timeout=13, interval=5`（实际采样 4 次）却只给了 3 个样本；但测试依然全绿通过。
+
+**原因**：`AssertionError` 继承自 `Exception`，被生产代码容错采样异常的 `except Exception:` 捕获并记录为 `None`，而测试又未断言 `result.samples` 与 `sampler.calls`，形成隐蔽假绿。
+
+**解决**：被测函数含 `except Exception:` 容错时，测试夹具的"非法调用/样本耗尽"保护应抛 `BaseException` 子类（如 `SystemExit`）避免被业务容错吞掉，同时在测试中断言完整的 `result.samples` 与 `sampler.calls`。
