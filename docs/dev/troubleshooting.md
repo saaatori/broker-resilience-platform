@@ -665,3 +665,11 @@ DELETE 1` 两行）。
 **原因**：生产代码把多种失败路径（状态不符跳过、Docker API 报错）都收敛到同一个布尔值 `recovered=False`，只断言返回值无法区分实际走了哪条分支。
 
 **解决**：对收敛多条失败路径的函数，单测必须同时断言副作用与诊断信息——"未调用"分支断言 `container.actions == ["reload"]` 且 `"docker error" not in report.detail`；"Docker 报错"分支断言 `"docker error" in report.detail` 及对应动作序列。
+
+### 76. Toxiproxy 注入边界：`toxicity=0` 静默失效、浮点毫秒截断与同名 toxic 409 冲突（2026-12-03）
+
+**现象**：初版 `NetworkFaultStrategy` 存在三处边界隐患：① `toxicity` 放行 `[0, 1]`，传入 `0` 会向 Toxiproxy 注入 0% 生效的"空故障"却判定成功；② `_validate_non_negative_int_ms` 对 `499.9` 直接 `int()` 截断为 `499`；③ 若代理上残留同名 toxic，`POST /proxies/{proxy}/toxics` 直接返回 HTTP 409 Conflict 导致注入失败。
+
+**原因**：Toxiproxy 接口对 `toxicity=0` 视为合法无操作、对毫秒字段只接受整数、对同名 toxic 要求唯一；初版校验未收紧到有效故障区间，也未对 409 做删旧重建的幂等兜底。
+
+**解决**：`plan()` 收紧 `toxicity` 为 `(0, 1]`、拒绝非整数浮点毫秒并先校验 `target` 再派生默认 `toxic_name`；`inject()` 收到 409 时先 `DELETE` 同名残留 toxic 再重试 `POST`，保证注入幂等。
