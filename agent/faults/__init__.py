@@ -15,6 +15,7 @@ from .base import (
 from .broker_restart import BrokerRestartStrategy
 from .consumer_kill import ConsumerKillStrategy
 from .consumer_pause import ConsumerPauseStrategy
+from .network_fault import NetworkFaultStrategy
 
 __all__ = [
     "BrokerRestartStrategy",
@@ -24,6 +25,7 @@ __all__ = [
     "FaultPlan",
     "FaultRunResult",
     "FaultStrategy",
+    "NetworkFaultStrategy",
     "RecoveryReport",
     "RunContext",
     "StageTimeoutError",
