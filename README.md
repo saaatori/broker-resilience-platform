@@ -57,17 +57,6 @@ task dev:frontend # 启动前端（Vite）
 - 单元测试：`task test`——Go（`backend`）+ Agent（`agent`）+ lab 宿主套件（仓库根 `pytest.ini`）三套件；Python 套件经 `uv` 走 `agent` 项目环境，不依赖终端是否激活了 venv。
 - 集成测试：`task test:integration`——需要 Docker 在运行。它会自动起一次性的 PostgreSQL 与 Redis 容器（只绑回环、跑完即删），不触碰本机的开发环境；集成测试只允许在库名以 `brp_test` 开头的专用测试库上运行。
 
-## 路线图
-
-| 阶段 | 内容 | 时间 |
-|------|------|------|
-| M0 | 工程骨架 + Compose 基础环境 + 登录 | 2026-11 |
-| M1 | 消息测试闭环 + 协议冻结 | 2026-12 |
-| M2 | 任务调度与 Agent 闭环 | 2027-01 |
-| M3 | 四类故障注入与恢复 | 2027-01 |
-| M4 | 监控评估 + HTML 报告 | 2027-03 |
-| M5-M6 | 场景扩充 + CI 完整化 | 2027-04 |
-
 ## License
 
 [MIT](./LICENSE)
