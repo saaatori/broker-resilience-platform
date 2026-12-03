@@ -16,6 +16,7 @@ from .broker_restart import BrokerRestartStrategy
 from .consumer_kill import ConsumerKillStrategy
 from .consumer_pause import ConsumerPauseStrategy
 from .network_fault import NetworkFaultStrategy
+from .verify import VerifyResult, verify_recovery, verify_recovery_from_context
 
 __all__ = [
     "BrokerRestartStrategy",
@@ -30,6 +31,9 @@ __all__ = [
     "RunContext",
     "StageTimeoutError",
     "StageTimeouts",
+    "VerifyResult",
     "execute_strategy",
     "run_with_timeout",
+    "verify_recovery",
+    "verify_recovery_from_context",
 ]
