@@ -66,6 +66,15 @@ class FakeGo:
                 }
                 with go._lock:
                     go.requests.append(req)
+                self._respond(req)
+
+            def do_GET(self):
+                req = {"path": self.path, "headers": dict(self.headers), "body": None}
+                with go._lock:
+                    go.requests.append(req)
+                self._respond(req)
+
+            def _respond(self, req):
                 handler = go.handlers.get(self.path)
                 if handler is None:
                     self.send_response(404)
@@ -583,3 +592,41 @@ def test_send_cleanup_ack_error_mapping(go):
     with pytest.raises(ControlPlaneError) as excinfo:
         client.send_cleanup_ack("eid-1", cleaned=True)
     assert excinfo.value.status == 400
+
+
+# ---------- 清理债务对账（§2.7，v1.2，day52） ----------
+
+DEBTS = "/api/v1/agent/cleanup-debts"
+
+
+def test_get_cleanup_debts_sends_get_with_token_and_parses_list(go):
+    client = new_client(go, **{DEBTS: lambda req: (200, {"executions": ["eid-a", "eid-b"]}, {})})
+
+    assert client.get_cleanup_debts() == ["eid-a", "eid-b"]
+
+    (sent,) = go.to(DEBTS)
+    assert sent["body"] is None  # GET 无请求体
+    assert token_of(sent) == "token-1"
+
+
+def test_get_cleanup_debts_empty_list_is_valid(go):
+    client = new_client(go, **{DEBTS: lambda req: (200, {"executions": []}, {})})
+    assert client.get_cleanup_debts() == []
+
+
+def test_get_cleanup_debts_protocol_violations(go):
+    client = new_client(go)
+    for bad in (
+        {"nope": 1},                      # 缺 executions 键
+        {"executions": "eid-a"},          # 非数组
+        {"executions": [1, 2]},           # 元素非字符串
+    ):
+        go.on(DEBTS, lambda req, b=bad: (200, b, {}))
+        with pytest.raises(ControlPlaneError):
+            client.get_cleanup_debts()
+
+
+def test_get_cleanup_debts_non_200_raises(go):
+    client = new_client(go, **{DEBTS: lambda req: (500, {"error": "boom"}, {})})
+    with pytest.raises(ControlPlaneError):
+        client.get_cleanup_debts()

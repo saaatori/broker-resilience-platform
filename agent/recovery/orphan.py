@@ -17,20 +17,24 @@ from __future__ import annotations
 
 import logging
 
-from envmgr import docker_client as dc
-from envmgr import lab_factory
+if __package__ and __package__.startswith("agent."):
+    from ..envmgr import docker_client as dc
+    from ..envmgr import lab_factory
+else:
+    from envmgr import docker_client as dc
+    from envmgr import lab_factory
 
 log = logging.getLogger("brp-agent")
 
 
-def sweep_orphans(docker_client, keep_eids: frozenset[str] | set[str] = frozenset()) -> dict:
-    """扫全部实验资源并强清孤儿组；返回 {task_id: 清掉的组数}。
+def scan_lab_groups(docker_client) -> set[tuple[str, str]]:
+    """扫全部带 brp.task 标签的实验资源并按 (task_id, eid) 分组。
 
-    keep_eids：白名单内的 execution 组不动（当前活跃执行）。
-    单组清理失败记日志继续（下一组不受影响；残留等 day43 队列消费兜底）。
+    缺 brp.execution 标签的脏资源静默跳过并告警（不猜归属，宁漏勿错记档）。
+    day52 起债务对账复用本入口判定"物理已清"。
     """
     groups: set[tuple[str, str]] = set()
-    skipped = 0  # 缺分组键的脏资源计数（告警不留盲区）
+    skipped = 0
 
     def group(labels: dict) -> None:
         nonlocal skipped
@@ -51,7 +55,17 @@ def sweep_orphans(docker_client, keep_eids: frozenset[str] | set[str] = frozense
         group(network.attrs.get("Labels") or {})
 
     if skipped:
-        log.warning("孤儿清扫跳过 %d 个缺 brp.execution 标签的脏资源（不猜归属，人工核查）", skipped)
+        log.warning("实验资源扫描跳过 %d 个缺 brp.execution 标签的脏资源（不猜归属，人工核查）", skipped)
+    return groups
+
+
+def sweep_orphans(docker_client, keep_eids: frozenset[str] | set[str] = frozenset()) -> dict:
+    """扫全部实验资源并强清孤儿组；返回 {task_id: 清掉的组数}。
+
+    keep_eids：白名单内的 execution 组不动（当前活跃执行）。
+    单组清理失败记日志继续（下一组不受影响；残留等 day43 队列消费兜底）。
+    """
+    groups = scan_lab_groups(docker_client)
 
     swept: dict[str, int] = {}
     for (task_id, eid) in sorted(groups):

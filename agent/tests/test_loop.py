@@ -547,3 +547,30 @@ def test_max_concurrent_below_one_is_treated_as_one(run_loop):
     n = len(client.heartbeats)
     assert wait_until(lambda: len(client.heartbeats) >= n + 10)
     assert len(execute.calls) == 1
+
+
+def test_cleanup_debts_settled_once_after_register(run_loop, monkeypatch):
+    """day52 双保险再消费接线：注册成功后、领任务前对账清理债务恰好一次。"""
+    import executor.loop as loop_mod
+    import recovery.debt as debt_mod
+
+    order: list[str] = []
+    monkeypatch.setattr(
+        debt_mod,
+        "settle_cleanup_debts",
+        lambda client, docker: (order.append("settle"), {})[1],
+    )
+    monkeypatch.setattr(loop_mod.dc, "get_client", lambda: "fake-docker")
+
+    client = FakeClient()  # 空 claim_script → 领取循环空转
+    orig_register = client.register
+    client.register = lambda *a, **k: (order.append("register"), orig_register(*a, **k))[1]
+    orig_claim = client.claim
+    client.claim = lambda: (order.append("claim"), orig_claim())[1]
+
+    run_loop(make_loop(client, lambda t, a: None))
+
+    assert wait_until(lambda: "settle" in order)
+    assert wait_until(lambda: order.count("claim") >= 1)
+    assert order.index("register") < order.index("settle") < order.index("claim")
+    assert order.count("settle") == 1

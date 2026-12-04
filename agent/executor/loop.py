@@ -20,6 +20,13 @@ from executor.client import (
     LeaseLost,
 )
 
+if __package__ and __package__.startswith("agent."):
+    from ..envmgr import docker_client as dc
+    from ..recovery import debt
+else:
+    from envmgr import docker_client as dc
+    from recovery import debt
+
 HEARTBEAT_INTERVAL_S = 15.0  # 协议 §1 口径，不可擅改
 HEARTBEAT_RETRY_S = 2.0  # 心跳失败后的重试间隔（健康时仍是 15s；口径表里没有这一项，见 _heartbeat_loop）
 CLAIM_IDLE_INTERVAL_S = 5.0  # 无任务时的轮询间隔（领取延迟 ≤10s 由它保证）
@@ -114,6 +121,14 @@ class AgentLoop:
             self._hostname,
             self._max_concurrent,
         )
+        # 清理债务对账（day52 双保险再消费，协议 v1.2 §2.7）：注册后、领任务前，
+        # 对账 cleanup:queue 中本 Agent 的失联债务（启动清扫已先行物理清理）
+        try:
+            settled = debt.settle_cleanup_debts(self._client, dc.get_client())
+            if settled:
+                log.info("清理债务对账：%s", settled)
+        except Exception:
+            log.exception("清理债务对账失败（不阻断启动）")
         heartbeat = threading.Thread(target=self._heartbeat_loop, name="heartbeat", daemon=True)
         heartbeat.start()
         try:

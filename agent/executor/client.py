@@ -57,7 +57,7 @@ class ClaimedTask:
 
 def _error(path: str, status: int, text: str) -> ControlPlaneError:
     """按协议 §3 把状态码映射成异常；未列出的状态码一律是基类（由 status 区分 4xx/5xx）。"""
-    message = f"POST {path} → HTTP {status}: {text[:200]}"
+    message = f"{path} → HTTP {status}: {text[:200]}"
     special = {401: Unauthorized, 409: ClaimConflict, 410: LeaseLost}
     return special.get(status, ControlPlaneError)(message, status)
 
@@ -154,6 +154,16 @@ class ControlClient:
         if resp.status_code != 200:
             raise _error(path, resp.status_code, resp.text)
 
+    def get_cleanup_debts(self) -> list[str]:
+        """清理债务对账（§2.7，v1.2）：本 Agent 名下未结算的清理债务。"""
+        path = "/agent/cleanup-debts"
+        resp = self._authed_get(path)
+        data = self._object(resp, path)
+        executions = _field(data, "executions", list)
+        if not all(isinstance(e, str) for e in executions):
+            raise ControlPlaneError(f"{path} → executions 须为字符串数组", 200)
+        return list(executions)
+
     # ---------- 传输 ----------
 
     def _session(self) -> requests.Session:
@@ -177,6 +187,19 @@ class ControlClient:
         except requests.RequestException as e:
             raise ControlPlaneError(f"POST {path} 请求失败: {e}") from e
 
+    def _get(self, path: str, token: str | None = None) -> requests.Response:
+        """GET 出口：与 _post 同纪律（超时、不跟随重定向）。"""
+        headers = {"X-Agent-Token": token} if token else None
+        try:
+            return self._session().get(
+                self._base_url + path,
+                headers=headers,
+                timeout=self._timeout_s,
+                allow_redirects=False,
+            )
+        except requests.RequestException as e:
+            raise ControlPlaneError(f"GET {path} 请求失败: {e}") from e
+
     def _authed_post(self, path: str, make_body: Callable[[], dict]) -> requests.Response:
         """带 token 的请求：401 则重注册（单飞）后重试一次。make_body 在发送时才构造——
         重注册后 agent_id 可能已变（agent 行被删），重试的请求体要用新值重建。"""
@@ -191,6 +214,19 @@ class ControlClient:
             resp = self._post(path, make_body(), token=self._identity[1])
         return resp
 
+    def _authed_get(self, path: str) -> requests.Response:
+        """带 token 的 GET：401 则重注册（单飞）后重试一次（与 _authed_post 同纪律）。"""
+        if self._identity is None:
+            raise RuntimeError("尚未注册：先调用 register()")
+        stale_token = self._identity[1]
+        resp = self._get(path, token=stale_token)
+        if resp.status_code == 401:
+            with self._refresh_lock:
+                if self._identity[1] == stale_token:
+                    self.register(**self._register_body)
+            resp = self._get(path, token=self._identity[1])
+        return resp
+
     @staticmethod
     def _object(resp: requests.Response, path: str) -> dict:
         if resp.status_code != 200:
@@ -200,5 +236,5 @@ class ControlClient:
         except ValueError:
             data = None
         if not isinstance(data, dict):
-            raise ControlPlaneError(f"POST {path} → HTTP 200 但响应不是 JSON 对象: {resp.text[:200]}", 200)
+            raise ControlPlaneError(f"{path} → HTTP 200 但响应不是 JSON 对象: {resp.text[:200]}", 200)
         return data
