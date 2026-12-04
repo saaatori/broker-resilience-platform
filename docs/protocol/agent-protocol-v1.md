@@ -1,7 +1,7 @@
 # BRP Agent Protocol v1.1（冻结）
 
 > Go 控制面 ↔ Python Agent 通信协议。**v1.0 冻结于 2026-11-19（M1 第 27 天）；v1.0.1 同日补丁（wire 要素补全，见文末变更日志）**。
-> **当前版本 v1.1（2026-11-24）：`result` 增 `failure`（失败原因）与 `faults`（故障时间线），见 §2.5.1 / §2.5.2；其余端点与状态机不变。**
+> **当前版本 v1.2（2026-12-04）：新增第 7 端点 `GET /agent/cleanup-debts`（清理债务对账，见 §2.7）；既有端点与状态机不变。**
 > v1.1 的新增内容尚未写入总体设计，设计文档升版时同步：表 21 需补 `verified_at`、`recovery_status` 需允许为空（wire 允许 null）；表 22 需补 `failure` 列；表 5 / 表 6 停在 v1.0 口径。
 > 来源：实施规划 §4（执行基准）+ 总体设计表 5/表 6（v1.0 时逐字核对一致）。
 > 变更政策：冻结后任何变更须升次版本号（v1.0.x 补丁/v1.1+ 特性）并在文末变更日志记录；M2 实现以本文档为准，实现与文档冲突时先改文档（升版本）再改代码。
@@ -17,7 +17,7 @@
 - **Agent 侧轮询节奏**（v1.0.1 定，Agent 可配）：claim 无任务轮询间隔默认 **5s**；409 退避指数增长、上限 **30s**。
 - **未列出状态码兜底**（v1.0.1 定）：其余 4xx（非 401/409/410）**不重试**、记日志告警（如对不存在 eid 发 events 得 404）；5xx 指数退避有限重试。
 
-## 2. 端点（6 个）
+## 2. 端点（7 个）
 
 ### 2.1 `POST /agent/register`
 
@@ -141,6 +141,14 @@
 - **非取消态语义（v1.0.4 定）**：cleanup-ack 仅在 CANCELLING 有状态转移语义；其余任何状态（含 RUNNING/DISPATCHED 与终态）收到 = 记录、返回 200、**不改状态**。
 - **时序（v1.0.1 定，见 §4 取消闭环时序）**：取消/失联路径 = 先 cleanup-ack（触发状态转移）后 result；cleanup-ack 失败可重试（幂等）。
 
+### 2.7 `GET /agent/cleanup-debts`
+
+查询本 Agent 名下未结算的清理债务（v1.2，day52 双保险再消费）。
+
+- 响应 200：`{"executions": [execution_id, ...]}`
+- 语义：返回 `cleanup:queue` 中归属本 Agent（`test_execution.agent_id`）的执行；队列中无对应执行记录的条目不返回（无法经 cleanup-ack 结算，人工清理）。只读对账，重复调用无害。
+- **结算时序（Agent 侧，v1.2 定）**：启动孤儿清扫完成后调用本端点；对 label 扫描确认**物理已清**（无该 eid 的实验资源残留）的条目，走 §2.6 `cleanup-ack(cleaned=true, leftovers=[])` 结算（Go 侧 LREM 出队）；**仍有残留的条目不 ack**（等下次清扫或人工）——结算以实际清干净为前提，不撒谎。
+
 ## 3. 错误约定
 
 | 状态码 | 语义 | Agent 侧处置义务 |
@@ -229,6 +237,7 @@ cancel_requested（心跳响应下发）
 
 ## 7. 变更日志
 
+- **v1.2（2026-12-04，day52 双保险再消费）**：新增第 7 端点 `GET /agent/cleanup-debts`（§2.7）——Agent 启动孤儿清扫后对账 `cleanup:queue` 中本 Agent 的失联债务，物理已清者经 §2.6 cleanup-ack 结算出队（第 43 天裁决"完全失联条目留队列作审计"的闭环）。端点数 6 → 7；路径在 `/api/v1/agent/` 前缀下，沿用 nginx 内网屏蔽与 `X-Agent-Token` 鉴权；请求无 body、响应只读，无状态机影响。记档：第 57 天计划的 params 键变更顺延为 v1.3。
 - **v1.0（2026-11-19）**：首次冻结。6 端点 + 3 错误码 + 任务状态机（表 6 七转移）+ 执行子状态 + params_snapshot（含 idle_timeout_s 与合成规则）+ 邻接契约四指向。勘误：逐日计划"7 端点"系对总体设计表 5 行数的误计（7 行 = 6 端点 + 错误约定行），按 **6 端点**冻结。
 - **v1.0.1（2026-11-19，冻结评审补丁）**：wire 要素补全（评审 1C/7I/6M 处置）。①**取消闭环时序成文**（cleanup-ack 先于 result；CANCELLING 收 result(CANCELLED) 视同转移 ※ 行；终态兜底=记录+2xx+不改状态）；②CANCELLING 并入租约过期转移（→FAILED(lease_lost)）；③result/cleanup-ack 补响应 200；④lease_ok 差集=视同 410 + 410 端点归属（claim/heartbeat，Agent 级；执行级走差集）；⑤DISPATCHED→RUNNING=首条 STATUS 事件触发（不论子状态）+ 子状态取值集钉死；⑥artifacts=归档卷相对路径+共享归档卷部署前提（决策 6）；⑦events.ts=事件发生时刻 UTC 带时区（决策 11）；⑧错误码兜底（其余 4xx 不重试/5xx 退避）+ Agent 轮询默认值（claim 5s/409 上限 30s）；⑨register 幂等（同 hostname 复用 agent_id 换 token）；⑩409 防御性保留注 + SKIP LOCKED 正常路径 204；⑪fault 措辞=正常场景无键。
 - **v1.0.2（2026-11-19，schema 固化）**：JSON Schema 三件入库 `docs/protocol/schema/`（params_snapshot/events/result + samples 三件 + 校验测试入 agent 套件）：①events payload 三型定义（STATUS `{substate}` / LOG `{message}` / PROGRESS `{label?, current, total}`，oneOf 互斥）——子状态载荷键名固化 `substate`；②result 的 summary/reconciliation 键集固化（=counter/metrics 实现 dict 键）；③params 结构固化（注入键=可选属性，两形态共用 schema）。schema 为上述细化项的**权威**，本文档指向之。
