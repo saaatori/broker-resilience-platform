@@ -238,6 +238,29 @@ func (r *Repository) UpdateExecSubstate(eid, substate string) error {
 		Update("status", substate).Error
 }
 
+// ExecutionAgentOwners 批查执行归属（day52 债务对账）：eid → agent_instance 行 id。
+// 调用方保证 eids 均为合法 uuid（uuid 列 IN 非 uuid 串会 22P02）。
+func (r *Repository) ExecutionAgentOwners(eids []string) (map[string]int64, error) {
+	owners := make(map[string]int64, len(eids))
+	if len(eids) == 0 {
+		return owners, nil
+	}
+	var rows []struct {
+		ExecutionID string
+		AgentID     int64
+	}
+	if err := r.db.Model(&model.TestExecution{}).
+		Select("execution_id, agent_id").
+		Where("execution_id IN ?", eids).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		owners[row.ExecutionID] = row.AgentID
+	}
+	return owners, nil
+}
+
 // TouchAgentHeartbeat agent 存活信号：last_heartbeat_at=now + status=online（表 16）。
 func (r *Repository) TouchAgentHeartbeat(rowID int64) error {
 	return r.db.Model(&model.AgentInstance{}).Where("id = ?", rowID).

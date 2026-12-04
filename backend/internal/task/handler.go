@@ -108,6 +108,7 @@ func (h *Handler) RegisterAgentRoutes(rg *gin.RouterGroup) {
 func (h *Handler) RegisterAgentAuthedRoutes(rg *gin.RouterGroup) {
 	rg.POST("/agent/tasks/claim", h.claim)
 	rg.POST("/agent/heartbeat", h.heartbeat)
+	rg.GET("/agent/cleanup-debts", h.cleanupDebts) // v1.2 §2.7（day52 双保险再消费）
 	rg.POST("/executions/:eid/events", h.postEvent)
 	rg.POST("/executions/:eid/result", h.postResult)
 	rg.POST("/executions/:eid/cleanup-ack", h.cleanupAck)

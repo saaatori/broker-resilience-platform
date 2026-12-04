@@ -31,6 +31,28 @@ func (f *fakeCleanupQueue) Remove(eid string) error {
 	return nil
 }
 
+// List 当前账本快照（day52 债务对账）：入队序保持，减去已移除的多次出现。
+func (f *fakeCleanupQueue) List() ([]string, error) {
+	if f.failErr != nil {
+		return nil, f.failErr
+	}
+	counts := map[string]int{}
+	for _, e := range f.enqueued {
+		counts[e]++
+	}
+	for _, e := range f.removed {
+		counts[e]--
+	}
+	var out []string
+	for _, e := range f.enqueued {
+		if counts[e] > 0 {
+			out = append(out, e)
+			counts[e]--
+		}
+	}
+	return out, nil
+}
+
 // newSweepFixture 清扫造数：hub 订阅 task=42 + 可注入过期视图。
 func newSweepFixture(t *testing.T) (*Service, *fakeTaskRepo, *fakeCleanupQueue, *Hub, <-chan SSEEvent) {
 	t.Helper()

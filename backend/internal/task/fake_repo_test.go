@@ -336,6 +336,15 @@ func (f *fakeTaskRepo) UpdateExecSubstate(eid, substate string) error {
 	return gorm.ErrRecordNotFound
 }
 
+// ExecutionAgentOwners day52 债务对账：execRows 全量建 eid → agent 行 id 映射。
+func (f *fakeTaskRepo) ExecutionAgentOwners(eids []string) (map[string]int64, error) {
+	owners := map[string]int64{}
+	for _, row := range f.execRows {
+		owners[row.ExecutionID] = row.AgentID
+	}
+	return owners, nil
+}
+
 func (f *fakeTaskRepo) FindLeaseExpired(now time.Time) ([]execView, error) {
 	return f.sweepViews, nil // 命中集由测试注入（终态过滤等 repo 层语义由真库集成测试覆盖）
 }

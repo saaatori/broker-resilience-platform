@@ -58,6 +58,8 @@ type taskRepository interface {
 	// TransitionTaskStatus CAS 状态转移：仅当当前态=from 时置 to，返回是否发生转移（幂等）。
 	TransitionTaskStatus(taskID int64, from, to string) (bool, error)
 	UpdateExecSubstate(eid, substate string) error
+	// ExecutionAgentOwners 批查执行归属（day52 债务对账：eid → agent 行 id）。
+	ExecutionAgentOwners(eids []string) (map[string]int64, error)
 }
 
 // instanceFinder 查询被测实例是否存在（复用 instance.Repository，不重复建模）。
