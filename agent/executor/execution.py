@@ -16,15 +16,26 @@ import logging
 import time
 from pathlib import Path
 
-from envmgr import docker_client as dc
-from envmgr import lab_factory
-from executor.client import ClaimedTask, ControlPlaneError
-from runner.pytest_runner import (
-    TOTAL_TIMEOUT_S,
-    WORK_ROOT,
-    RunnerOutcome,
-    run_scenario,
-)
+from .client import ClaimedTask, ControlPlaneError
+
+if __package__ and __package__.startswith("agent."):
+    from ..envmgr import docker_client as dc
+    from ..envmgr import lab_factory
+    from ..runner.pytest_runner import (
+        TOTAL_TIMEOUT_S,
+        WORK_ROOT,
+        RunnerOutcome,
+        run_scenario,
+    )
+else:
+    from envmgr import docker_client as dc
+    from envmgr import lab_factory
+    from runner.pytest_runner import (
+        TOTAL_TIMEOUT_S,
+        WORK_ROOT,
+        RunnerOutcome,
+        run_scenario,
+    )
 
 RESULT_SEND_ATTEMPTS = 3
 RESULT_SEND_BACKOFF_S = (1.0, 3.0)

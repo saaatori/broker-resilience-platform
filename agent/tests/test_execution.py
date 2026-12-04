@@ -10,8 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from agent.executor import execution
 
+# 视角统一（#71 镜像教训）：被测模块与其依赖的异常类必须同一视角——
+# 这里与 executor.client/envmgr/runner 一致用顶层视角，勿混 agent.* 前缀
+from executor import execution
 from executor.client import ClaimedTask, ControlPlaneError
 from runner.pytest_runner import RunnerOutcome
 

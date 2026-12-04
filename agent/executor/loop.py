@@ -12,7 +12,7 @@ import logging
 import threading
 from collections.abc import Callable
 
-from executor.client import (
+from .client import (
     REQUEST_TIMEOUT_S,
     ClaimConflict,
     ClaimedTask,

@@ -574,3 +574,16 @@ def test_cleanup_debts_settled_once_after_register(run_loop, monkeypatch):
     assert wait_until(lambda: order.count("claim") >= 1)
     assert order.index("register") < order.index("settle") < order.index("claim")
     assert order.count("settle") == 1
+
+
+def test_agent_prefix_view_import_smoke():
+    """day52 M5：executor 导入双视角统一后，agent.executor.* 在仓库根视角可达。"""
+    import agent.executor.execution as prefix_execution
+    import agent.executor.loop as prefix_loop
+
+    assert callable(prefix_loop.debt.settle_cleanup_debts)
+    assert callable(prefix_loop.dc.get_client)
+    assert callable(prefix_loop.AgentLoop)
+    assert callable(prefix_execution.execute)
+    assert callable(prefix_execution.lab_factory.down)
+    assert callable(prefix_execution.run_scenario)
