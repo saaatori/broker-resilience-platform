@@ -261,6 +261,15 @@ func (r *Repository) ExecutionAgentOwners(eids []string) (map[string]int64, erro
 	return owners, nil
 }
 
+// SaveFaultInjections 故障时间线落库（day53，表 21）。只在 result 首落路径调用
+// （first-wins 拦截重放），无重复风险。
+func (r *Repository) SaveFaultInjections(rows []*model.FaultInjection) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	return r.db.Create(rows).Error
+}
+
 // TouchAgentHeartbeat agent 存活信号：last_heartbeat_at=now + status=online（表 16）。
 func (r *Repository) TouchAgentHeartbeat(rowID int64) error {
 	return r.db.Model(&model.AgentInstance{}).Where("id = ?", rowID).

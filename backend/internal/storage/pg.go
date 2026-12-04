@@ -59,5 +59,6 @@ func AutoMigrate(db *gorm.DB) error {
 		&model.TestScenario{}, &model.TestCase{}, &model.TestTask{}, &model.TestExecution{},
 		&model.AgentInstance{},
 		&model.TestResult{}, &model.TestMetricSummary{}, &model.TestReport{},
+		&model.FaultInjection{}, // day53：故障注入记录（表 21）
 	)
 }

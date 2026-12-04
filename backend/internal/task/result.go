@@ -156,6 +156,7 @@ func checkJSONBStorable(raw []byte) error {
 var metricUnits = map[string]string{
 	"processed_rate": "%", "dup_rate": "%", "loss_rate": "%",
 	"avg_delivery_latency_s": "s", "recovery_time_s": "s",
+	"fault_recovery_time_s": "s", // day53：故障恢复时间（表 27，verified−recovered；区别于 recovery_time_s）
 }
 
 // toStoredValue 指标值换算为存储口径：率类 ×100（保留 4 位小数，消除二进制浮点尾差），其余原值。
@@ -239,6 +240,23 @@ func (s *Service) Result(agent *model.AgentInstance, eid string, raw []byte) err
 		return fmt.Errorf("find result: %w", err)
 	}
 
+	// day53 故障审计（纯读，先于一切持久化——确定性拒收若发生在 CreateResult 之后，
+	// 400 后的重试会被 first-wins 吞掉、fault 行永久丢失，且执行停在在途态等租约清扫，
+	// 形成 test_result 已落 + task=FAILED(lease_lost) 的账实矛盾）：
+	var faultRows []*model.FaultInjection
+	var faultMetric float64
+	var hasFaultMetric bool
+	if faultCount > 0 {
+		faultTask, ferr := s.repo.FindTaskByID(exec.TaskID)
+		if ferr != nil {
+			return fmt.Errorf("find task for fault audit: %w", ferr)
+		}
+		faultRows, faultMetric, hasFaultMetric, ferr = buildFaultAudit(exec, faultTask, req.Faults)
+		if ferr != nil {
+			return fmt.Errorf("%w: %v", ErrInvalidResult, ferr)
+		}
+	}
+
 	// 三表落库：先 result（uq=幂等权威），首落成功才写 summary/report——
 	// 中途失败窗口不自愈（见上），任务态由 day37 清扫兜底；summary/report 无重复风险
 	//（重放被 first-wins 拦截，到不了这里）。
@@ -258,10 +276,16 @@ func (s *Service) Result(agent *model.AgentInstance, eid string, raw []byte) err
 		}
 		return fmt.Errorf("create result: %w", err)
 	}
-	if faultCount > 0 {
-		// v1.1 只定了 wire 形状：故障记录的落库（fault_injection 表）随 day53 实现，在此之前校验后不持久化——
-		// 留痕以免"带了却查不到"被当成静默丢失。放在落库之后：被拒与重复的回传不算"带了却查不到"。
-		log.Printf("task: result 携带 %d 条故障记录（协议 v1.1，fault_injection 落库随 day53，当前仅校验）task=%d eid=%s", faultCount, exec.TaskID, eid)
+	if len(faultRows) > 0 {
+		if err := s.repo.SaveFaultInjections(faultRows); err != nil {
+			return fmt.Errorf("save fault injections: %w", err)
+		}
+	}
+	if hasFaultMetric {
+		faultMetrics := map[string]float64{faultRecoveryMetricKey: faultMetric}
+		if err := s.repo.SaveMetricSummaries(eid, faultMetrics, metricUnits); err != nil {
+			return fmt.Errorf("save fault metric summaries: %w", err)
+		}
 	}
 	if metrics := summaryMetrics(req.Summary); len(metrics) > 0 {
 		if err := s.repo.SaveMetricSummaries(eid, metrics, metricUnits); err != nil {

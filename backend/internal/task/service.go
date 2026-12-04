@@ -60,6 +60,8 @@ type taskRepository interface {
 	UpdateExecSubstate(eid, substate string) error
 	// ExecutionAgentOwners 批查执行归属（day52 债务对账：eid → agent 行 id）。
 	ExecutionAgentOwners(eids []string) (map[string]int64, error)
+	// SaveFaultInjections 故障时间线落库（day53，表 21；仅首落路径调用）。
+	SaveFaultInjections(rows []*model.FaultInjection) error
 }
 
 // instanceFinder 查询被测实例是否存在（复用 instance.Repository，不重复建模）。

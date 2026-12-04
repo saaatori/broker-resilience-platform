@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/saaatori/broker-resilience-platform/backend/internal/model"
 )
@@ -18,8 +19,12 @@ func newResultFixture(t *testing.T, taskStatus string) (*Service, *fakeTaskRepo,
 	hub := NewHub()
 	ch, cancel := hub.Subscribe(42)
 	t.Cleanup(cancel)
-	repo.tasks = append(repo.tasks, &model.TestTask{ID: 42, ScenarioID: 1, Status: taskStatus})
-	repo.execRows = []model.TestExecution{{ID: 1, ExecutionID: "eid-1", TaskID: 42, AgentID: 7, Attempt: 1, Status: "CLAIMED"}}
+	// day53 起 faults 落库：快照带 fault 配置 + 执行带领取锚点（StartedAt），
+	// 供 buildFaultAudit 推算 planned_*（无 faults 的结果不受影响）
+	started := time.Date(2026, 11, 24, 9, 59, 55, 0, time.UTC)
+	repo.tasks = append(repo.tasks, &model.TestTask{ID: 42, ScenarioID: 1, Status: taskStatus,
+		ParamsSnapshot: `{"fault":{"strategy":"consumer_kill","inject_at_s":5,"duration_s":10}}`})
+	repo.execRows = []model.TestExecution{{ID: 1, ExecutionID: "eid-1", TaskID: 42, AgentID: 7, Attempt: 1, Status: "CLAIMED", StartedAt: &started}}
 	agent := &model.AgentInstance{ID: 7, AgentID: "a-uuid", Status: "online"}
 	svc := NewService(repo, ServiceDeps{Result: newTestResultValidator(t), Gate: gate, Hub: hub})
 	return svc, repo, gate, agent, ch

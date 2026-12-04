@@ -22,6 +22,8 @@ type fakeTaskRepo struct {
 	findTaskHook  func()                              // FindTaskByID 后注入状态变化（评审 I-2 复查路径）
 	execViews     []execView
 	execRows      []model.TestExecution
+	faultRows     []*model.FaultInjection // day53：SaveFaultInjections 落库记录
+	faultRowsErr  error                   // day53：写失败注入（500 分支用例）
 	sweepViews    []execView
 	resultRows    map[string]*model.TestResult
 	summaryRows   []model.TestMetricSummary
@@ -345,6 +347,15 @@ func (f *fakeTaskRepo) ExecutionAgentOwners(eids []string) (map[string]int64, er
 	return owners, nil
 }
 
+// SaveFaultInjections day53 故障审计：记录落库行（仅首落路径，无重复）；faultRowsErr 可注入写失败。
+func (f *fakeTaskRepo) SaveFaultInjections(rows []*model.FaultInjection) error {
+	if f.faultRowsErr != nil {
+		return f.faultRowsErr
+	}
+	f.faultRows = append(f.faultRows, rows...)
+	return nil
+}
+
 func (f *fakeTaskRepo) FindLeaseExpired(now time.Time) ([]execView, error) {
 	return f.sweepViews, nil // 命中集由测试注入（终态过滤等 repo 层语义由真库集成测试覆盖）
 }
@@ -366,8 +377,20 @@ func (f *fakeTaskRepo) CreateResult(r *model.TestResult) error {
 }
 
 func (f *fakeTaskRepo) SaveMetricSummaries(executionID string, metrics map[string]float64, units map[string]string) error {
+	// 与真库 OnConflict DoNothing 对齐：同 (eid, key) 覆盖值而非追加（防 fake 与真库语义分叉）
 	for k, v := range metrics {
-		f.summaryRows = append(f.summaryRows, model.TestMetricSummary{ExecutionID: executionID, MetricKey: k, Value: v, Unit: units[k]})
+		replaced := false
+		for i := range f.summaryRows {
+			if f.summaryRows[i].ExecutionID == executionID && f.summaryRows[i].MetricKey == k {
+				f.summaryRows[i].Value = v
+				f.summaryRows[i].Unit = units[k]
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			f.summaryRows = append(f.summaryRows, model.TestMetricSummary{ExecutionID: executionID, MetricKey: k, Value: v, Unit: units[k]})
+		}
 	}
 	return nil
 }
