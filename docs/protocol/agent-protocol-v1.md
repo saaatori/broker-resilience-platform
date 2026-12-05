@@ -1,7 +1,8 @@
 # BRP Agent Protocol v1.1（冻结）
 
 > Go 控制面 ↔ Python Agent 通信协议。**v1.0 冻结于 2026-11-19（M1 第 27 天）；v1.0.1 同日补丁（wire 要素补全，见文末变更日志）**。
-> **当前版本 v1.2（2026-12-04）：新增第 7 端点 `GET /agent/cleanup-debts`（清理债务对账，见 §2.7）；既有端点与状态机不变。**
+> **当前版本 v1.3（2026-12-05）：params_snapshot 键变更——新增 `process_delay_s`（场景③降速消费）、删除 `observe_window_s`（死键，语义由 `recovery_timeout_s`+排空断言承载）；§6.1 补记 `instance_ref` 值形态与 `max_concurrent` 强制方。端点与状态机不变。**
+> **v1.2（2026-12-04）：新增第 7 端点 `GET /agent/cleanup-debts`（清理债务对账，见 §2.7）；既有端点与状态机不变。**
 > v1.1 的新增内容尚未写入总体设计，设计文档升版时同步：表 21 需补 `verified_at`、`recovery_status` 需允许为空（wire 允许 null）；表 22 需补 `failure` 列；表 5 / 表 6 停在 v1.0 口径。
 > 来源：实施规划 §4（执行基准）+ 总体设计表 5/表 6（v1.0 时逐字核对一致）。
 > 变更政策：冻结后任何变更须升次版本号（v1.0.x 补丁/v1.1+ 特性）并在文末变更日志记录；M2 实现以本文档为准，实现与文档冲突时先改文档（升版本）再改代码。
@@ -214,10 +215,10 @@ cancel_requested（心跳响应下发）
   "instance_ref": ...,          // 被测实例引用（M2 建任务时定）
   "message_count": int,
   "publish_rate": int,          // msg/s，0=不限速
+  "process_delay_s": float,     // consumer 每条消息业务处理耗时秒数（v1.3，场景③定稿；0=不降速）
   "fault": {                    // M3 故障场景启用；正常场景无 fault 键（见 params.default.json，v1.0.1 措辞）
     "strategy": str, "inject_at_s": int, "duration_s": int
   },
-  "observe_window_s": int,      // M3 定稿
   "recovery_timeout_s": int,    // M3 定稿
   "idle_timeout_s": int,        // consumer 排空兜底超时（第 26 天定稿，默认 30）
   "assertions": [ ... ]         // 断言列表（schema 见 6.2）
@@ -225,6 +226,8 @@ cancel_requested（心跳响应下发）
 ```
 
 **合成规则（第 26 天定稿）**：`params_snapshot` = 场景默认参数（`lab/scenarios/<key>/params.default.json`；day31 起为 `test_scenario.default_params` 的 seed）+ 运行期注入（`task_id` / `execution_id` / `instance_ref`，runner 落盘至 `/work/<execution_id>/params.json`）。结构已固化为 `docs/protocol/schema/params_snapshot.schema.json`（v1.0.2；注入键为可选属性——claim 响应与 params.json 文件共用一份 schema）。
+
+**两口径补记（v1.3 成文，day31/day38 既有实现）**：`instance_ref` 值 = DB bigint 的十进制字符串（与 task_id 同口径，v1.0.5 ④）；`max_concurrent` 的强制方 = Agent 侧领取闸门（在跑执行数达上限则不发 claim——Go 侧不感知该值，靠 claim 的原子性与租约兜底）。
 
 ### 6.2 邻接契约（本文档不重复定义，权威指向）
 
@@ -237,6 +240,7 @@ cancel_requested（心跳响应下发）
 
 ## 7. 变更日志
 
+- **v1.3（2026-12-05，day57 场景③积压）**：params_snapshot 键变更（schema 两份同步升版）——①新增 `process_delay_s`（number、≥0、默认 0=不降速）：consumer 每条消息业务处理耗时（DELIVERED 上报后、PROCESSED 上报前 sleep），场景③降速消费制造积压的参数化入口；②**删除 `observe_window_s`**：全仓零读者的死键（2026-12-05 用户拍板删除，语义已由 `recovery_timeout_s`（恢复判据观察）+ 场景排空断言承载），场景② params 同步删键，历史 DB 快照不迁移（不入新任务）；③§6.1 补记 `instance_ref` 值形态（DB bigint 十进制字符串）与 `max_concurrent` 强制方（Agent 侧领取闸门）——两口径自 day31/day38 已是实际行为，本次仅成文。端点数与状态机不变。
 - **v1.2（2026-12-04，day52 双保险再消费）**：新增第 7 端点 `GET /agent/cleanup-debts`（§2.7）——Agent 启动孤儿清扫后对账 `cleanup:queue` 中本 Agent 的失联债务，物理已清者经 §2.6 cleanup-ack 结算出队（第 43 天裁决"完全失联条目留队列作审计"的闭环）。端点数 6 → 7；路径在 `/api/v1/agent/` 前缀下，沿用 nginx 内网屏蔽与 `X-Agent-Token` 鉴权；请求无 body、响应只读，无状态机影响。记档：第 57 天计划的 params 键变更顺延为 v1.3。
 - **v1.0（2026-11-19）**：首次冻结。6 端点 + 3 错误码 + 任务状态机（表 6 七转移）+ 执行子状态 + params_snapshot（含 idle_timeout_s 与合成规则）+ 邻接契约四指向。勘误：逐日计划"7 端点"系对总体设计表 5 行数的误计（7 行 = 6 端点 + 错误约定行），按 **6 端点**冻结。
 - **v1.0.1（2026-11-19，冻结评审补丁）**：wire 要素补全（评审 1C/7I/6M 处置）。①**取消闭环时序成文**（cleanup-ack 先于 result；CANCELLING 收 result(CANCELLED) 视同转移 ※ 行；终态兜底=记录+2xx+不改状态）；②CANCELLING 并入租约过期转移（→FAILED(lease_lost)）；③result/cleanup-ack 补响应 200；④lease_ok 差集=视同 410 + 410 端点归属（claim/heartbeat，Agent 级；执行级走差集）；⑤DISPATCHED→RUNNING=首条 STATUS 事件触发（不论子状态）+ 子状态取值集钉死；⑥artifacts=归档卷相对路径+共享归档卷部署前提（决策 6）；⑦events.ts=事件发生时刻 UTC 带时区（决策 11）；⑧错误码兜底（其余 4xx 不重试/5xx 退避）+ Agent 轮询默认值（claim 5s/409 上限 30s）；⑨register 幂等（同 hostname 复用 agent_id 换 token）；⑩409 防御性保留注 + SKIP LOCKED 正常路径 204；⑪fault 措辞=正常场景无键。

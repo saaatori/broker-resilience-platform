@@ -25,6 +25,11 @@
       "minimum": 0,
       "description": "msg/s，0=不限速"
     },
+    "process_delay_s": {
+      "type": "number",
+      "minimum": 0,
+      "description": "consumer 每条消息业务处理耗时秒数（v1.3，场景③定稿；0=不降速）"
+    },
     "fault": {
       "type": "object",
       "properties": {
@@ -47,11 +52,6 @@
       ],
       "additionalProperties": false,
       "description": "M3 故障场景启用；正常场景无 fault 键"
-    },
-    "observe_window_s": {
-      "type": "integer",
-      "minimum": 1,
-      "description": "M3 定稿"
     },
     "recovery_timeout_s": {
       "type": "integer",
