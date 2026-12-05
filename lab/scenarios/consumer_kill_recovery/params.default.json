@@ -2,7 +2,6 @@
   "message_count": 2000,
   "publish_rate": 100,
   "fault": {"strategy": "consumer_kill", "inject_at_s": 10, "duration_s": 15},
-  "observe_window_s": 60,
   "recovery_timeout_s": 60,
   "idle_timeout_s": 30,
   "assertions": [
