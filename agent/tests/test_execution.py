@@ -102,6 +102,36 @@ def test_results_missing_required_key_raises():
         execution.assemble_result(make_task(), outcome(results={"summary": VALID_SUMMARY}))
 
 
+# ---------- day54：faults 时间线透传（协议 v1.1 §2.5.2 → result 顶层） ----------
+
+FAULT_RECORD = {
+    "strategy": "consumer_kill", "target": "brp_40_consumer",
+    "injected_at": "2026-12-05T10:00:10.500000+00:00",
+    "recovered_at": "2026-12-05T10:00:25.100000+00:00",
+    "verified_at": "2026-12-05T10:00:33.400000+00:00",
+    "status": "recovered", "recovery_status": "ok", "error": None,
+}
+
+
+def test_results_with_faults_passes_timeline_through():
+    doc = execution.assemble_result(make_task(), outcome(results={
+        "summary": VALID_SUMMARY, "reconciliation": VALID_RECONCILIATION,
+        "faults": [FAULT_RECORD],
+    }))
+
+    assert doc["faults"] == [FAULT_RECORD]
+    assert validate_result(doc) == []  # v1.1 schema 八键校验通过
+
+
+def test_results_without_faults_omits_key():
+    doc = execution.assemble_result(make_task(), outcome(results={
+        "summary": VALID_SUMMARY, "reconciliation": VALID_RECONCILIATION,
+    }))
+
+    assert "faults" not in doc
+    assert validate_result(doc) == []
+
+
 # ---------- Task 3: execute 编排（fake 注入，不发真实网络/docker 调用） ----------
 
 

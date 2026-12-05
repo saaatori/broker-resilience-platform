@@ -81,6 +81,10 @@ def assemble_result(task: ClaimedTask, outcome: RunnerOutcome) -> dict:
         "reconciliation": reconciliation,
         "artifacts": [],
     }
+    if outcome.results is not None and outcome.results.get("faults"):
+        # day54：场景编排的故障时间线（协议 v1.1 §2.5.2 八键）透传到 result 顶层，
+        # Go 侧 day53 落 fault_injection；无故障场景不带键（协议措辞）
+        doc["faults"] = outcome.results["faults"]
     if outcome.status == "FAILED":
         doc["failure"] = outcome.failure or {"reason": "error", "message": "执行失败（无 failure 说明）"}
     return doc
