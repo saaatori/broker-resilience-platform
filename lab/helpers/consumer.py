@@ -23,6 +23,7 @@ import argparse
 import json
 import logging
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -46,10 +47,19 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def run_consumer(channel, post, max_messages: int, idle_timeout_s: float) -> ConsumerSummary:
+def run_consumer(
+    channel,
+    post,
+    max_messages: int,
+    idle_timeout_s: float,
+    process_delay_s: float = 0.0,
+    sleep_fn=time.sleep,
+) -> ConsumerSummary:
     """消费 BUSINESS_QUEUE：每消息三事件 POST 成功后手动 ACK；POST 失败 requeue。
 
     channel 须为 pika BlockingChannel；max_messages=0 表示不限（靠 idle 超时退出）。
+    process_delay_s>0 时每条消息在 DELIVERED 上报后、PROCESSED 上报前 sleep——
+    业务处理耗时语义（v1.3，场景③降速消费）；sleep_fn 可注入供测试。
     """
     channel.basic_qos(prefetch_count=1)
     summary = ConsumerSummary()
@@ -63,6 +73,8 @@ def run_consumer(channel, post, max_messages: int, idle_timeout_s: float) -> Con
 
         failed_at = None
         for index, event in enumerate((EVENT_DELIVERED, EVENT_PROCESSED, EVENT_ACKED)):
+            if index == 1 and process_delay_s > 0:  # DELIVERED 之后、PROCESSED 之前=业务处理耗时
+                sleep_fn(process_delay_s)
             if not post({"message_id": mid, "event": event, "ts": _now()}):
                 failed_at = event
                 break
@@ -105,6 +117,10 @@ def main(argv=None) -> int:
         "--max-messages", type=_non_negative_int, default=0, help="0=不限（靠 idle 超时退出）"
     )
     parser.add_argument("--idle-timeout-s", type=float, default=30.0)
+    parser.add_argument(
+        "--process-delay-s", type=float, default=0.0,
+        help="每条消息业务处理耗时（v1.3 场景③降速；0=不降速）"
+    )
     parser.add_argument("--recorder-url", required=True)
     parser.add_argument("--connect-retries", type=int, default=10)
     parser.add_argument("--retry-delay-s", type=float, default=3.0)
@@ -141,6 +157,7 @@ def main(argv=None) -> int:
             post=make_poster(args.recorder_url),
             max_messages=args.max_messages,
             idle_timeout_s=args.idle_timeout_s,
+            process_delay_s=args.process_delay_s,
         )
         log.info(
             "summary: delivered=%d processed=%d acked=%d requeued=%d stopped=%s",

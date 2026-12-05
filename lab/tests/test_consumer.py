@@ -242,3 +242,43 @@ def test_max_messages_rejected_when_negative():
     with pytest.raises(SystemExit) as exc_info:
         consumer_mod.main(["--max-messages", "-1", "--recorder-url", "http://r/records"])
     assert exc_info.value.code == 2
+
+
+def test_process_delay_sleeps_between_delivered_and_processed():
+    """降速语义（v1.3）：sleep 恰在 DELIVERED 上报后、PROCESSED 上报前（业务处理耗时）。"""
+    trace = []
+
+    def post(event):
+        trace.append(("post", event["event"]))
+        return True
+
+    def fake_sleep(seconds):
+        trace.append(("sleep", seconds))
+
+    channel = FakeConsumerChannel(make_messages(1))
+    summary = run_consumer(
+        channel, post, max_messages=0, idle_timeout_s=30.0,
+        process_delay_s=0.5, sleep_fn=fake_sleep,
+    )
+    assert trace == [("post", "DELIVERED"), ("sleep", 0.5), ("post", "PROCESSED"), ("post", "ACKED")]
+    assert summary.acked == 1
+
+
+def test_process_delay_zero_by_default_never_sleeps():
+    """默认不降速：不引入任何 sleep 调用（既有行为防漂移）。"""
+    trace = []
+
+    def post(event):
+        trace.append(("post", event["event"]))
+        return True
+
+    def fake_sleep(seconds):
+        trace.append(("sleep", seconds))
+
+    channel = FakeConsumerChannel(make_messages(2))
+    summary = run_consumer(channel, post, max_messages=0, idle_timeout_s=30.0, sleep_fn=fake_sleep)
+    assert trace == [
+        ("post", "DELIVERED"), ("post", "PROCESSED"), ("post", "ACKED"),
+        ("post", "DELIVERED"), ("post", "PROCESSED"), ("post", "ACKED"),
+    ]
+    assert summary.acked == 2
