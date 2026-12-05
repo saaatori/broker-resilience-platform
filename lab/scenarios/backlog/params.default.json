@@ -1,0 +1,12 @@
+{
+  "message_count": 1000,
+  "publish_rate": 100,
+  "process_delay_s": 0.02,
+  "idle_timeout_s": 30,
+  "assertions": [
+    {"metric": "processed_rate", "op": ">=", "value": 1.0},
+    {"metric": "dup_rate", "op": "<=", "value": 0.0},
+    {"metric": "loss_rate", "op": "<=", "value": 0.0},
+    {"metric": "avg_delivery_latency_s", "op": ">=", "value": 2.0}
+  ]
+}
